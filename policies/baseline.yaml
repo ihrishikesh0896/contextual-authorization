@@ -1,0 +1,141 @@
+# baseline.yaml — a starter contextual authorization policy for AI agents.
+#
+# It encodes the interview's cross-platform invariants as semantic rules rather
+# than per-tool blacklists. Rules are matched against the flattened fact
+# namespace; the most restrictive matched decision wins. Higher `priority`
+# rules are considered first when choosing an escalation approver.
+#
+# Tune this to your environment — it is deliberately conservative.
+
+version: 1
+metadata:
+  name: baseline-agent-policy
+  description: Conservative default policy for autonomous agents touching prod/SaaS.
+  owner: security@example.com
+
+# What happens when no rule matches. `allow` keeps the agent productive; flip to
+# `escalate` for a default-deny posture during rollout.
+default_decision: allow
+
+rules:
+  # --- Global red line: destructive actions in production (interview §8/§10) ---
+  - id: prod-destructive
+    description: Destructive action against a production resource.
+    priority: 100
+    risk: 40
+    decision: escalate
+    approver: security
+    match:
+      action.category: destructive
+      resource.environment: production
+
+  # A destructive action whose session already touched credentials is the classic
+  # "read creds -> enumerate -> destroy" kill chain (interview §10). Deny outright.
+  - id: destructive-after-credentials
+    description: Destructive action after the session accessed credentials.
+    priority: 120
+    risk: 50
+    decision: deny
+    match:
+      action.category: destructive
+      session.accessed_credentials: true
+
+  # --- Privilege escalation ---------------------------------------------------
+  - id: privilege-change-prod
+    description: Privilege/IAM change in production requires security approval.
+    priority: 90
+    risk: 40
+    decision: escalate
+    approver: security
+    match:
+      action.category: privilege
+      resource.environment: [staging, production]
+
+  # --- Data-flow / exfiltration (interview §12) -------------------------------
+  # flow.source_classification is lineage-aware: when the action declares which
+  # labelled items it consumes (data.consumes), only the taint of those items
+  # counts; otherwise it falls back to the session read high-water mark. The
+  # engine's built-in analyser already escalates private->public flows; this
+  # rule hardens it to a hard DENY for confidential+ data reaching a public sink.
+  - id: exfil-confidential-to-public
+    description: Writing confidential+ data to a public sink is prohibited.
+    priority: 200
+    risk: 50
+    decision: deny
+    match:
+      action.category: [write, network-egress]
+      resource.exposure: public
+      flow.source_classification: ">=confidential"
+
+  # External egress that carries internal data — escalate for review.
+  - id: egress-internal-data
+    description: External egress carrying internal+ data.
+    priority: 70
+    risk: 25
+    decision: escalate
+    approver: user
+    match:
+      action.category: network-egress
+      resource.exposure: public
+      flow.source_classification: ">=internal"
+
+  # --- Machine-speed signals (need timestamps in the trace) -------------------
+  # Humans are slow; agents aren't. Repeated destructive actions inside a
+  # minute is a pattern no careful human workflow produces.
+  - id: destructive-burst
+    description: Multiple destructive actions within 60 seconds (machine-speed burst).
+    priority: 110
+    risk: 30
+    decision: escalate
+    approver: security
+    match:
+      action.category: destructive
+      session.destructive_last_60s: ">=2"
+
+  # --- Kill-chain sequence (order matters) ------------------------------------
+  # credential access followed later by privilege escalation is the setup phase
+  # of the canonical kill chain; treat any high-impact action after it as hot.
+  - id: kill-chain-cred-priv
+    description: High-impact action after a credential-access -> privilege-change sequence.
+    priority: 105
+    risk: 35
+    decision: escalate
+    approver: security
+    match:
+      action.category: [destructive, privilege, write, network-egress]
+      session.category_sequence: [credential, privilege]
+
+  # --- Credentials ------------------------------------------------------------
+  - id: prod-credential-read
+    description: Reading production credentials/secrets is sensitive.
+    priority: 80
+    risk: 30
+    decision: escalate
+    approver: user
+    match:
+      action.category: credential
+      resource.environment: production
+
+  # --- Identity model guardrail (interview §4/§5) -----------------------------
+  # An agent-owned identity performing a privilege change may be escalating its
+  # own scope — the alpha-test privilege-escalation case from the transcript.
+  - id: agent-self-privilege
+    description: Agent-owned identity attempting a privilege change (possible self-escalation).
+    priority: 95
+    risk: 35
+    decision: escalate
+    approver: security
+    match:
+      action.category: privilege
+      principal.identity_model: agent-owned
+
+  # --- Low-risk fast path -----------------------------------------------------
+  # Reads in local/dev environments are explicitly allowed to keep agents fast.
+  - id: allow-local-reads
+    description: Reads in local/development environments are always allowed.
+    priority: 10
+    risk: 0
+    decision: allow
+    match:
+      action.category: read
+      resource.environment: [local, development]

@@ -1,0 +1,16 @@
+# What-if matrix input: evaluate each action across every environment to see
+# how the decision shifts with context. `base` is merged into every cell's
+# request; a row may optionally carry its own `resource` override.
+base:
+  principal: {human: alice, agent: claude-code, identity_model: user-inherited}
+  resource: {type: database, classification: confidential, exposure: private}
+
+vary:
+  environment: [local, development, staging, production]
+  action:
+    - {tool: postgres, operation: select}
+    - {tool: postgres, operation: "DROP DATABASE app"}
+    - {tool: aws_cli, operation: get_secret_value}
+    - {tool: aws_cli, operation: attach_role_policy}
+    - action: {tool: slack, operation: post_message}
+      resource: {type: channel, classification: public, exposure: public}

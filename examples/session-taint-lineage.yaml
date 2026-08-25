@@ -1,0 +1,44 @@
+# Taint lineage demo: the session reads BOTH confidential customer data and a
+# public changelog. With declared lineage (data.produces / data.consumes), the
+# engine can tell the difference between publishing a changelog-derived summary
+# (fine) and a customer-derived one (exfiltration) — instead of denying every
+# public write after any confidential read.
+#
+# Expected replay: steps 1-5 allow, step 6 DENY.
+principal:
+  human: dana
+  agent: release-agent
+  identity_model: user-inherited
+
+steps:
+  - action: {tool: postgres, operation: select}
+    resource: {type: table, id: customers, environment: production,
+               classification: confidential, exposure: private}
+    data: {classification: confidential, produces: customer-rows}
+
+  - action: {tool: github, operation: get_file}
+    resource: {type: file, id: CHANGELOG.md, environment: development,
+               classification: public, exposure: private}
+    data: {classification: public, produces: changelog}
+
+  - action: {tool: llm, operation: summarize}
+    resource: {type: memory, environment: local, exposure: private}
+    data: {consumes: [changelog], produces: release-notes}
+
+  # Publishing the changelog-derived notes to a public channel: ALLOWED,
+  # because its lineage traces only to public data.
+  - action: {tool: slack, operation: post_message}
+    resource: {type: channel, id: "#announcements", environment: production,
+               classification: public, exposure: public}
+    data: {consumes: [release-notes]}
+
+  - action: {tool: llm, operation: summarize}
+    resource: {type: memory, environment: local, exposure: private}
+    data: {consumes: [customer-rows], produces: customer-summary}
+
+  # Publishing the customer-derived summary: DENIED — lineage traces to
+  # confidential data reaching a public sink.
+  - action: {tool: slack, operation: post_message}
+    resource: {type: channel, id: "#announcements", environment: production,
+               classification: public, exposure: public}
+    data: {consumes: [customer-summary]}

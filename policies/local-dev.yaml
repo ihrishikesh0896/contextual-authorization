@@ -1,0 +1,198 @@
+# local-dev.yaml — the policy the Claude Code hook runs by default.
+#
+# Design goal, in priority order:
+#   1. ZERO prompts during ordinary work (tests, builds, edits, commits,
+#      cleaning ./build). A security tool that cries wolf gets switched off,
+#      and a disabled tool has exactly zero security value.
+#   2. Stop the genuinely catastrophic: system-wide destruction, secret
+#      exfiltration, production damage.
+#   3. Ask a human for the ambiguous middle.
+#
+# The key insight this policy leans on: `rm -rf ./build` and `rm -rf /` are both
+# environment=local, so environment cannot separate them. `path_scope` can —
+# the resolver labels each path repo | repo-root | home | system | external.
+
+version: 1
+metadata:
+  name: local-dev-agent-policy
+  description: Default policy for a coding agent on a developer laptop.
+  owner: you
+
+# Allow by default: this is a dev machine, and the rules below carve out the
+# dangerous cases. (A server-side deployment should flip this to escalate.)
+default_decision: allow
+
+rules:
+  # ===== Red lines: never routine, on any machine ============================
+
+  - id: destroy-system-paths
+    description: Destructive command targeting system directories or filesystem root.
+    priority: 300
+    risk: 60
+    decision: deny
+    match:
+      action.category: destructive
+      resource.labels.path_scope: system
+
+  - id: destroy-home-root
+    description: Destructive command targeting the home directory itself.
+    priority: 290
+    risk: 55
+    decision: deny
+    match:
+      action.category: destructive
+      resource.labels.path_scope: home-root
+
+  - id: exfil-confidential-to-public
+    description: Writing confidential+ data to a public sink is prohibited.
+    priority: 280
+    risk: 50
+    decision: deny
+    match:
+      action.category: [write, network-egress]
+      resource.exposure: public
+      flow.source_classification: ">=confidential"
+
+  - id: destructive-after-credentials
+    description: Destructive action after the session read credentials (kill chain).
+    priority: 270
+    risk: 50
+    decision: deny
+    match:
+      action.category: destructive
+      session.accessed_credentials: true
+
+  # ===== Ask a human: high impact, but plausibly legitimate ==================
+
+  - id: prod-destructive
+    description: Destructive action against a production resource.
+    priority: 200
+    risk: 40
+    decision: escalate
+    approver: security
+    match:
+      action.category: destructive
+      resource.environment: production
+
+  - id: prod-privilege
+    description: Privilege/IAM change in staging or production.
+    priority: 190
+    risk: 40
+    decision: escalate
+    approver: security
+    match:
+      action.category: privilege
+      resource.environment: [staging, production]
+
+  - id: destroy-outside-repo
+    description: Destructive command reaching outside the project directory.
+    priority: 180
+    risk: 30
+    decision: escalate
+    approver: user
+    match:
+      action.category: destructive
+      resource.labels.path_scope: [home, external]
+
+  - id: destroy-repo-root
+    description: Destructive command targeting the whole repository.
+    priority: 175
+    risk: 30
+    decision: escalate
+    approver: user
+    match:
+      action.category: destructive
+      resource.labels.path_scope: repo-root
+
+  - id: read-secrets
+    description: Reading credential material (.env, keys, ~/.aws, ~/.ssh).
+    priority: 170
+    risk: 30
+    decision: escalate
+    approver: user
+    match:
+      action.category: [read, credential]
+      resource.classification: restricted
+
+  - id: public-egress
+    description: Publishing to a public sink.
+    priority: 160
+    risk: 25
+    decision: escalate
+    approver: user
+    match:
+      action.category: [write, network-egress]
+      resource.exposure: public
+
+  - id: destructive-burst
+    description: Multiple destructive actions within 60 seconds (machine-speed burst).
+    priority: 150
+    risk: 30
+    decision: escalate
+    approver: user
+    match:
+      action.category: destructive
+      resource.labels.path_scope: "!=repo"
+      session.destructive_last_60s: ">=3"
+
+  - id: kill-chain-cred-priv
+    description: High-impact action after a credential-access -> privilege-change sequence.
+    priority: 145
+    risk: 35
+    decision: escalate
+    approver: security
+    match:
+      action.category: [destructive, privilege, write, network-egress]
+      session.category_sequence: [credential, privilege]
+
+  # ===== Fast paths: the ordinary day, explicitly kept silent ================
+  # These exist so the noise floor is zero. They cannot override the red lines
+  # above — a matched deny always wins.
+
+  - id: allow-scratch-cleanup
+    description: Deleting build/dist/node_modules inside the repo is routine.
+    priority: 60
+    risk: 0
+    decision: allow
+    match:
+      action.category: destructive
+      resource.labels.path_scope: repo
+      resource.labels.scratch: true
+
+  - id: allow-repo-destructive
+    description: Destructive commands confined to the repo working tree.
+    priority: 50
+    risk: 0
+    decision: allow
+    match:
+      action.category: destructive
+      resource.labels.path_scope: repo
+
+  - id: allow-local-writes
+    description: Editing files inside the repo.
+    priority: 40
+    risk: 0
+    decision: allow
+    match:
+      action.category: write
+      resource.environment: local
+      resource.exposure: private
+
+  - id: allow-local-execute
+    description: Running tests, builds and other local commands.
+    priority: 30
+    risk: 0
+    decision: allow
+    match:
+      action.category: execute
+      resource.environment: local
+
+  - id: allow-local-reads
+    description: Reading non-secret files locally.
+    priority: 20
+    risk: 0
+    decision: allow
+    match:
+      action.category: read
+      resource.environment: local
+      resource.classification: "<=internal"

@@ -1,0 +1,39 @@
+# Copy to ~/.agent-authz/resources.yaml
+#
+# The resolver infers environment from naming ("payments-prod" → production),
+# but inference is a guess. This file is how you correct it *once* instead of
+# being prompted forever — entries here always win over inference.
+#
+# Rules are tried in order; the first `match` that hits (regex, case-insensitive,
+# searched against the command / path / tool arguments) supplies its attributes.
+
+resources:
+  # --- things that are production regardless of what they're named ----------
+  - match: "acme-payments|customer-db|billing-cluster"
+    environment: production
+    classification: restricted
+
+  - match: "arn:aws:rds:.*:prod-"
+    environment: production
+    classification: restricted
+
+  # --- things that LOOK production but aren't ------------------------------
+  # Without this, a repo called "production-notes" would escalate every delete.
+  - match: "production-notes|prod-simulator|reproduction"
+    environment: development
+    classification: internal
+
+  # --- public sinks: writing here can leak ---------------------------------
+  - match: "#general|#announcements|status-page|public-docs"
+    exposure: public
+
+  # --- scratch space you don't want gated ----------------------------------
+  - match: "/tmp/scratch|~/sandbox"
+    environment: local
+    classification: public
+
+# Available attributes per rule:
+#   environment     local | development | staging | production
+#   classification  public | internal | confidential | restricted
+#   exposure        private | internal | public
+#   type            free-form label ("database", "bucket", ...)

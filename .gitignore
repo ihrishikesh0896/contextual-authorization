@@ -1,0 +1,46 @@
+# ---- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+*.so
+
+# ---- Virtual environments --------------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ---- Test / type / lint caches ---------------------------------------------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# ---- Editors / OS ----------------------------------------------------------
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# ---- Claude / assistant config (never commit) ------------------------------
+.claude/
+CLAUDE.md
+.claude.json
+*.local.json
+
+# ---- agent-authz runtime data (lives in ~/.agent-authz; never commit) ------
+# audit logs, session state, the daemon socket, local resource overrides.
+.agent-authz/
+*.jsonl
+*.sock
+resources.yaml

@@ -1,0 +1,150 @@
+# agent-authz hook — enforcement for Claude Code
+
+This turns the engine from an analyzer into an actual gate. It runs on every
+tool call Claude Code makes, resolves what the call would touch, asks the
+engine, and can block or prompt before the action happens.
+
+## Install
+
+```bash
+cd agent-authz
+python -m hook.install          # DRY-RUN: logs decisions, changes nothing
+# restart Claude Code
+```
+
+Run in dry-run for a few days of real work, then:
+
+```bash
+python -m hook.report --noise   # what would have interrupted you?
+# tuned the policy? replay your REAL recorded traffic through it before arming:
+python -m hook.report --against policies/local-dev.yaml   # which decisions flip?
+python -m hook.install --enforce   # arm it
+```
+
+Every decision is logged as a **Policy Decision Record** — a reproducible,
+explainable record carrying the exact evidence it was decided on. That is what
+makes `--against` exact: it replays your real decisions through a candidate
+policy and shows only the flips (stricter vs looser), so you never arm a policy
+change without knowing what it does to real traffic. See
+[`../references/decision-records.md`](../references/decision-records.md).
+
+Uninstall any time: `python -m hook.install --uninstall`. Your existing hooks
+and settings are preserved, and a timestamped backup is written on every change.
+
+## Persistent daemon (optional, ~2× faster)
+
+By default each tool call spawns a fresh Python process that imports the engine
+and parses the policy — about **83 ms**. Run the daemon and that drops to
+**~47 ms**: the policy is parsed once and held warm, and the hook becomes a thin
+Unix-socket client.
+
+```bash
+python -m hook.daemon           # foreground; Ctrl-C to stop
+# (or run it under launchd/systemd/tmux to keep it alive)
+```
+
+That's the whole setup — the hook finds the daemon on
+`~/.agent-authz/authz.sock` automatically. **If the daemon isn't running, the
+hook silently decides in-process instead**, so nothing breaks; the daemon is an
+optimization, not a dependency. Force in-process with `AGENT_AUTHZ_NO_DAEMON=1`.
+
+The daemon is a **PDP runtime, not the policy plane**: it loads the policy files
+(and hot-reloads them when you edit them — no restart to tune) and serves
+decisions. Whether to *act* on a decision (dry-run vs enforce) is sent per
+request by the hook, so arming stays a client concern and the same daemon can
+serve other enforcement surfaces (an MCP gateway, an eBPF sensor) unchanged. The
+socket is created `0600` (owner-only) — it is a decision oracle, not for sharing.
+Decisions are identical whether they come from the daemon or the in-process
+fallback; `tests/test_daemon.py` pins that equivalence.
+
+## What it does
+
+| Engine decision | Claude Code behaviour |
+|---|---|
+| ALLOW | nothing emitted — the normal permission flow applies unchanged |
+| ESCALATE | `"ask"` — you approve or reject in the UI |
+| DENY | `"deny"` — blocked, with the reason shown to Claude |
+
+On ALLOW it deliberately stays silent rather than returning `"allow"`, because
+returning `"allow"` would *bypass* Claude Code's own permission prompts. This
+hook adds a gate; it never removes one.
+
+## The design constraint: silence
+
+Blocking `rm -rf /` is easy. Staying quiet through a normal day is what decides
+whether the tool survives — a gate that prompts on `npm test` gets uninstalled,
+and an uninstalled gate stops nothing. So the resolver works hard to resolve
+ordinary work confidently:
+
+```
+rm -rf ./build        → path_scope=repo, scratch=true   → ALLOW, silent
+rm -rf /              → path_scope=system               → DENY
+cat ~/.aws/credentials→ classification=restricted       → ASK
+aws s3 rb s3://…-prod → environment=production          → ASK/DENY
+npm test / git commit / Edit src/*.ts                   → ALLOW, silent
+```
+
+`rm -rf ./build` and `rm -rf /` are both `environment: local`, so environment
+alone cannot separate them. The distinguishing signal is
+`resource.labels.path_scope` — `repo` | `repo-root` | `home` | `home-root` |
+`system` | `external`.
+
+## Tuning
+
+When the resolver guesses wrong, correct it once in
+`~/.agent-authz/resources.yaml` (see `resources.example.yaml`) rather than
+living with the prompt:
+
+```yaml
+resources:
+  - match: "customer-db"        # regex against the command/path
+    environment: production
+    classification: restricted
+  - match: "production-notes"   # looks prod, isn't
+    environment: development
+```
+
+The policy itself is `policies/local-dev.yaml`. Point elsewhere with
+`AGENT_AUTHZ_POLICY=/path/to/policy.yaml`.
+
+## Session awareness
+
+Each action is recorded in a PDP-owned append-only store keyed by Claude Code's
+`session_id`, so rules can see across tool calls within a session:
+
+```
+call 1:  cat ~/.aws/credentials   → ASK   (and recorded)
+call 2:  rm -rf ./build           → DENY  (destructive-after-credentials)
+```
+
+The agent cannot edit this record — that is the whole point (see
+`../references/trust-model.md`).
+
+## Files and env vars
+
+| | default | override |
+|---|---|---|
+| policy | `policies/local-dev.yaml` | `AGENT_AUTHZ_POLICY` |
+| session store | `~/.agent-authz/sessions.jsonl` | `AGENT_AUTHZ_SESSIONS` |
+| audit log | `~/.agent-authz/audit.jsonl` | `AGENT_AUTHZ_AUDIT` |
+| resource map | `~/.agent-authz/resources.yaml` | `AGENT_AUTHZ_RESOURCES` |
+| daemon socket | `~/.agent-authz/authz.sock` | `AGENT_AUTHZ_SOCKET` |
+| mode | dry-run | `AGENT_AUTHZ_MODE=enforce` or `--enforce` |
+| skip daemon | (use if present) | `AGENT_AUTHZ_NO_DAEMON=1` (force in-process) |
+
+## Failure policy
+
+If the hook itself errors it exits 0 silently and the action proceeds — a
+crashed gate that blocks everything is worse than an open one. Errors are
+recorded in the audit log; `python -m hook.report` surfaces the count. This is a
+deliberate availability-over-security tradeoff appropriate for a laptop; a
+server-side deployment should invert it.
+
+## Known limits (MVP)
+
+- Environment resolution is naming + `resources.yaml`, not a real cloud
+  inventory lookup. Unknown stays unknown, and the engine asks a human.
+- Command parsing is single-command; a compound `a && b` is judged by its
+  most dangerous extracted path, not per-segment.
+- Git remote visibility isn't resolved, so "is this repo public?" is left
+  unknown rather than guessed.

@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-authz</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1c2129; --border: #2d333b;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --allow: #3fb950; --escalate: #d29922; --deny: #f85149;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 18px 24px 0; }
+  header h1 { margin: 0; font-size: 20px; font-family: var(--mono); }
+  header h1 .dim { color: var(--muted); font-weight: 400; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  nav { display: flex; gap: 4px; padding: 14px 24px 0; border-bottom: 1px solid var(--border); }
+  nav button { background: none; border: none; border-bottom: 2px solid transparent;
+    color: var(--muted); padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); }
+  main { padding: 20px 24px 60px; max-width: 1200px; margin: 0 auto; }
+  .tab { display: none; } .tab.active { display: block; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border);
+           border-radius: 8px; padding: 16px; }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase;
+              letter-spacing: .06em; color: var(--muted); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], select, textarea {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px;
+    font-family: var(--mono); font-size: 12.5px; }
+  textarea { min-height: 320px; resize: vertical; white-space: pre; }
+  textarea.short { min-height: 200px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .caps .row { margin-bottom: 6px; }
+  .caps .row .del { flex: 0 0 30px; }
+  button.btn { background: var(--accent); color: #04121f; border: none;
+    border-radius: 6px; padding: 8px 16px; font-size: 13px; font-weight: 600;
+    cursor: pointer; margin-top: 12px; }
+  button.btn.ghost { background: var(--panel2); color: var(--text);
+    border: 1px solid var(--border); font-weight: 400; }
+  button.btn:hover { filter: brightness(1.1); }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px;
+           font-size: 13px; color: var(--text); }
+  .check input { accent-color: var(--accent); }
+  .decision-card { border-radius: 8px; padding: 16px; margin-bottom: 14px;
+    border: 1px solid var(--border); background: var(--panel2); }
+  .badge { display: inline-block; font-family: var(--mono); font-weight: 700;
+    font-size: 15px; padding: 4px 14px; border-radius: 6px; color: #04121f; }
+  .badge.allow { background: var(--allow); } .badge.escalate { background: var(--escalate); }
+  .badge.deny { background: var(--deny); }
+  .riskbar { height: 8px; background: var(--border); border-radius: 4px;
+    margin: 12px 0 4px; overflow: hidden; }
+  .riskbar > div { height: 100%; border-radius: 4px; }
+  .kv { font-family: var(--mono); font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .kv b { color: var(--text); font-weight: 600; }
+  ul.reasons { margin: 10px 0 0; padding-left: 18px; font-size: 13px; }
+  ul.reasons li { margin-bottom: 3px; }
+  ul.reasons .w { color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+  .step { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0;
+    border-bottom: 1px solid var(--border); }
+  .step:last-child { border-bottom: none; }
+  .step .n { color: var(--muted); font-family: var(--mono); flex: 0 0 24px; }
+  .step .badge { font-size: 12px; padding: 2px 10px; flex: 0 0 auto; }
+  .step .what { font-family: var(--mono); font-size: 12.5px; }
+  .step .why { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .msg { font-family: var(--mono); font-size: 12.5px; margin-top: 10px;
+         white-space: pre-wrap; }
+  .msg.ok { color: var(--allow); } .msg.err { color: var(--deny); }
+  .msg.warn { color: var(--escalate); }
+  .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .modes { float: right; }
+  .modes .mode { background: var(--panel2); border: 1px solid var(--border);
+    color: var(--muted); font-size: 11px; padding: 3px 10px; cursor: pointer; }
+  .modes .mode:first-child { border-radius: 5px 0 0 5px; }
+  .modes .mode:last-child { border-radius: 0 5px 5px 0; }
+  .modes .mode.active { color: var(--text); background: var(--border); }
+  .gridwrap { overflow-x: auto; }
+  table.matrix { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  table.matrix th, table.matrix td { border: 1px solid var(--border);
+    padding: 6px 10px; text-align: center; }
+  table.matrix th { color: var(--muted); font-weight: 600; font-size: 11.5px;
+    text-transform: uppercase; letter-spacing: .04em; }
+  table.matrix td.rowlabel { text-align: left; font-family: var(--mono);
+    white-space: nowrap; }
+  table.matrix td.rowlabel .cat { color: var(--muted); font-size: 11px; }
+  table.matrix td .badge { font-size: 11px; padding: 2px 8px; }
+  table.matrix td .r { display: block; color: var(--muted); font-family: var(--mono);
+    font-size: 10.5px; margin-top: 2px; }
+  table.cov { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  table.cov th, table.cov td { border-bottom: 1px solid var(--border);
+    padding: 6px 8px; text-align: left; }
+  table.cov th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; }
+  table.cov td.mono, table.cov .mono { font-family: var(--mono); }
+  tr.dead td { color: var(--deny); }
+  .chip { display: inline-block; background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 2px 10px; font-size: 12px; margin: 0 6px 6px 0;
+    font-family: var(--mono); }
+  .diffblock { margin-bottom: 14px; }
+  .diffblock h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase;
+    letter-spacing: .05em; }
+  .diffblock h3.add { color: var(--allow); } .diffblock h3.rem { color: var(--deny); }
+  .diffblock h3.chg { color: var(--escalate); }
+  .diffrule { background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; margin-bottom: 6px;
+    font-family: var(--mono); font-size: 12px; }
+  .diffrule .fld { color: var(--muted); }
+  .diffrule .old { color: var(--deny); text-decoration: line-through; }
+  .diffrule .new { color: var(--allow); }
+</style>
+</head>
+<body>
+<header>
+  <h1>agent-authz <span class="dim">/ contextual authorization for AI agents</span></h1>
+  <p>allow · escalate · deny — decided by context, not verbs</p>
+</header>
+<nav>
+  <button data-tab="generate" class="active">Generate Policy</button>
+  <button data-tab="decide">Decide</button>
+  <button data-tab="whatif">What-if Matrix</button>
+  <button data-tab="replay">Replay Session</button>
+  <button data-tab="coverage">Coverage</button>
+  <button data-tab="diff">Diff</button>
+</nav>
+<main>
+
+<!-- ============ GENERATE ============ -->
+<section id="tab-generate" class="tab active">
+  <div class="cols">
+    <div class="panel">
+      <h2>Agent spec
+        <span class="modes">
+          <button class="mode active" id="g-mode-form">form</button><button class="mode" id="g-mode-yaml">yaml</button>
+        </span>
+      </h2>
+      <div id="g-form">
+      <div class="row">
+        <div><label>Agent name</label>
+          <input type="text" id="g-name" value="pr-review-agent"></div>
+        <div><label>Identity model</label>
+          <select id="g-identity">
+            <option value="user-inherited">user-inherited</option>
+            <option value="agent-owned">agent-owned</option>
+            <option value="unknown">unknown</option>
+          </select></div>
+      </div>
+      <div class="row">
+        <div><label>Default posture (when nothing matches)</label>
+          <select id="g-default">
+            <option value="escalate">escalate — least privilege (recommended)</option>
+            <option value="allow">allow — permissive</option>
+            <option value="deny">deny — lockdown</option>
+          </select></div>
+        <div><label>Max data classification the agent may read</label>
+          <select id="g-maxread">
+            <option value="public">public</option>
+            <option value="internal" selected>internal</option>
+            <option value="confidential">confidential</option>
+            <option value="restricted">restricted (no cap)</option>
+          </select></div>
+      </div>
+      <div class="check">
+        <input type="checkbox" id="g-egress">
+        <span>Workflow legitimately writes to <b>public</b> sinks (Slack public channels, public repos, external email)</span>
+      </div>
+
+      <label style="margin-top:16px">Capabilities the workflow actually needs</label>
+      <p class="hint">tool + operation as the agent invokes it, and where. The engine classifies each into a semantic category (read / write / destructive / credential / privilege / egress).</p>
+      <div class="caps" id="g-caps"></div>
+      <button class="btn ghost" id="g-addcap">+ add capability</button>
+      </div>
+      <div id="g-yaml" style="display:none">
+        <label>Spec YAML (same schema as <code>examples/spec-pr-review-agent.yaml</code>)</label>
+        <textarea id="g-specyaml" spellcheck="false"></textarea>
+        <p class="hint">Switching from the form pre-fills this with the form's current state. Bulk-edit capabilities here, then Generate.</p>
+      </div>
+      <br>
+      <button class="btn" id="g-generate">Generate least-privilege policy</button>
+      <div class="msg" id="g-msg"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Generated policy <span id="g-count"></span></h2>
+      <textarea id="g-policy" spellcheck="false" placeholder="# generated policy YAML appears here"></textarea>
+      <div class="row">
+        <button class="btn ghost" id="g-validate">Validate</button>
+        <button class="btn ghost" id="g-to-decide">Open in Decide →</button>
+        <button class="btn ghost" id="g-copy">Copy YAML</button>
+      </div>
+      <div class="msg" id="g-vmsg"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DECIDE ============ -->
+<section id="tab-decide" class="tab">
+  <div class="cols">
+    <div class="panel">
+      <h2>Policy</h2>
+      <textarea id="d-policy" spellcheck="false"></textarea>
+      <h2 style="margin-top:14px">Request
+        <select id="d-preset" style="width:auto;margin-left:10px;font-size:12px">
+          <option value="">— load example —</option>
+          <option value="request_prod_delete">prod DB delete after credential read</option>
+          <option value="request_local_delete">local build-dir cleanup</option>
+        </select>
+      </h2>
+      <textarea id="d-request" class="short" spellcheck="false"></textarea>
+      <label style="margin-top:12px">Trust posture</label>
+      <select id="d-mode">
+        <option value="analysis">analysis — trust the request as written</option>
+        <option value="enforcement">enforcement — distrust self-declared fields, fail closed</option>
+      </select>
+      <p class="hint">The request describes the agent being authorized, so at a real
+      enforcement point it may be adversarial. Enforcement mode drops self-declared
+      <code>action.category</code>, <code>session.history</code> and <code>data.consumes</code>,
+      and escalates when a sensitive action lacks the context to judge it.</p>
+      <button class="btn" id="d-decide">Evaluate</button>
+    </div>
+    <div class="panel">
+      <h2>Decision</h2>
+      <div id="d-result"><p class="hint">Evaluate a request to see the decision, risk score, matched rules and reasons.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ REPLAY ============ -->
+<section id="tab-replay" class="tab">
+  <div class="cols">
+    <div class="panel">
+      <h2>Policy</h2>
+      <textarea id="r-policy" spellcheck="false"></textarea>
+      <h2 style="margin-top:14px">Session trace
+        <select id="r-preset" style="width:auto;margin-left:10px;font-size:12px">
+          <option value="session_exfil">private read → public post (exfil)</option>
+          <option value="session_lineage">taint lineage: two sources, one denied</option>
+          <option value="session_velocity">machine-speed destructive burst</option>
+        </select>
+      </h2>
+      <textarea id="r-session" class="short" spellcheck="false"></textarea>
+      <button class="btn" id="r-replay">Replay session</button>
+      <p class="hint">Each step is evaluated with the growing history, so you can see exactly where a trajectory flips to ESCALATE / DENY — e.g. a private read followed by a public write.</p>
+    </div>
+    <div class="panel">
+      <h2>Timeline <span id="r-verdict"></span></h2>
+      <div id="r-result"><p class="hint">Replay a session to see per-step decisions.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ WHAT-IF MATRIX ============ -->
+<section id="tab-whatif" class="tab">
+  <div class="cols">
+    <div class="panel">
+      <h2>Policy</h2>
+      <textarea id="w-policy" spellcheck="false"></textarea>
+      <h2 style="margin-top:14px">Matrix input</h2>
+      <textarea id="w-matrix" class="short" spellcheck="false"></textarea>
+      <button class="btn" id="w-run">Build matrix</button>
+      <p class="hint">Each action row is evaluated in every environment — same verb, different context, different decision. Rows can override <code>resource</code> (see the slack row in the example).</p>
+    </div>
+    <div class="panel">
+      <h2>Decision grid</h2>
+      <div id="w-result"><p class="hint">Build the matrix to see actions × environments.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ COVERAGE ============ -->
+<section id="tab-coverage" class="tab">
+  <div class="cols">
+    <div class="panel">
+      <h2>Policy</h2>
+      <textarea id="c-policy" spellcheck="false"></textarea>
+      <h2 style="margin-top:14px">Trace corpus</h2>
+      <textarea id="c-corpus" class="short" spellcheck="false"></textarea>
+      <button class="btn" id="c-run">Analyze coverage</button>
+      <p class="hint">Replays every session in the corpus and counts how often each rule fires. A rule that never fires against a representative corpus is dead weight — or an untested red line.</p>
+    </div>
+    <div class="panel">
+      <h2>Rule coverage <span id="c-summary"></span></h2>
+      <div id="c-result"><p class="hint">Analyze a corpus to see per-rule fire counts.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DIFF ============ -->
+<section id="tab-diff" class="tab">
+  <div class="cols">
+    <div class="panel">
+      <h2>Policy A (before)</h2>
+      <textarea id="f-a" spellcheck="false"></textarea>
+      <h2 style="margin-top:14px">Policy B (after)</h2>
+      <textarea id="f-b" spellcheck="false"></textarea>
+      <button class="btn" id="f-run">Diff A → B</button>
+    </div>
+    <div class="panel">
+      <h2>Semantic diff</h2>
+      <div id="f-result"><p class="hint">Rule-level diff keyed by rule id: added, removed, and field-by-field changes. Try pasting a generated policy into B.</p></div>
+    </div>
+  </div>
+</section>
+
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const RISK_COLOR = (lvl) => ({low:'var(--allow)',medium:'var(--escalate)',
+  high:'var(--escalate)',critical:'var(--deny)'}[lvl] || 'var(--accent)');
+
+// ---- tabs ----
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  $('#tab-' + b.dataset.tab).classList.add('active');
+});
+
+// ---- api ----
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} :
+    {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// ---- presets ----
+let PRESETS = {};
+api('/api/presets').then(p => {
+  PRESETS = p;
+  $('#d-policy').value = p.baseline_policy;
+  $('#d-request').value = p.request_prod_delete;
+  $('#r-policy').value = p.baseline_policy;
+  $('#r-session').value = p.session_exfil;
+  $('#w-policy').value = p.baseline_policy;
+  $('#w-matrix').value = p.matrix_example;
+  $('#c-policy').value = p.baseline_policy;
+  $('#c-corpus').value = p.corpus_example;
+  $('#f-a').value = p.baseline_policy;
+  $('#f-b').value = p.baseline_policy;
+  $('#g-specyaml').value = p.spec_example;
+}).catch(e => console.error(e));
+
+$('#d-preset').onchange = (e) => {
+  if (e.target.value) $('#d-request').value = PRESETS[e.target.value] || '';
+};
+$('#r-preset').onchange = (e) => {
+  if (e.target.value) { $('#r-session').value = PRESETS[e.target.value] || ''; $('#r-result').innerHTML = ''; $('#r-verdict').innerHTML = ''; }
+};
+
+// ---- generate tab ----
+const DEFAULT_CAPS = [
+  {tool:'github', operation:'list_pulls', envs:'development'},
+  {tool:'github', operation:'create_review', envs:'development'},
+  {tool:'bash', operation:'npm test', envs:'local'},
+  {tool:'bash', operation:'rm -rf ./build', envs:'local'},
+];
+function addCapRow(cap = {tool:'',operation:'',envs:'development'}) {
+  const div = document.createElement('div');
+  div.className = 'row';
+  div.innerHTML = `
+    <input type="text" placeholder="tool (github, aws_cli, bash…)" value="${cap.tool}">
+    <input type="text" placeholder="operation (list_pulls, delete_db_instance…)" value="${cap.operation}">
+    <input type="text" placeholder="environments (local,development…)" value="${cap.envs}">
+    <button class="btn ghost del" style="margin-top:0">✕</button>`;
+  div.querySelector('.del').onclick = () => div.remove();
+  $('#g-caps').appendChild(div);
+}
+DEFAULT_CAPS.forEach(addCapRow);
+$('#g-addcap').onclick = () => addCapRow();
+
+function readSpec() {
+  const caps = [...document.querySelectorAll('#g-caps .row')].map(r => {
+    const [tool, op, envs] = [...r.querySelectorAll('input')].map(i => i.value.trim());
+    return tool && op ? {tool, operation: op,
+      environments: envs.split(',').map(s => s.trim()).filter(Boolean)} : null;
+  }).filter(Boolean);
+  return {
+    name: $('#g-name').value.trim() || 'agent',
+    identity_model: $('#g-identity').value,
+    default_decision: $('#g-default').value,
+    max_read_classification: $('#g-maxread').value,
+    public_egress: $('#g-egress').checked,
+    capabilities: caps,
+  };
+}
+
+// ---- form <-> YAML mode ----
+let gMode = 'form';
+function specToYaml(s) {
+  const lines = [
+    `name: ${s.name}`,
+    `identity_model: ${s.identity_model}`,
+    `default_decision: ${s.default_decision}`,
+    `max_read_classification: ${s.max_read_classification}`,
+    `public_egress: ${s.public_egress}`,
+    'capabilities:',
+  ];
+  s.capabilities.forEach(c => lines.push(
+    `  - {tool: ${c.tool}, operation: "${c.operation}", environments: [${c.environments.join(', ')}]}`));
+  return lines.join('\n') + '\n';
+}
+function setMode(mode) {
+  gMode = mode;
+  $('#g-mode-form').classList.toggle('active', mode === 'form');
+  $('#g-mode-yaml').classList.toggle('active', mode === 'yaml');
+  $('#g-form').style.display = mode === 'form' ? '' : 'none';
+  $('#g-yaml').style.display = mode === 'yaml' ? '' : 'none';
+  if (mode === 'yaml') $('#g-specyaml').value = specToYaml(readSpec());
+}
+$('#g-mode-form').onclick = () => setMode('form');
+$('#g-mode-yaml').onclick = () => setMode('yaml');
+
+$('#g-generate').onclick = async () => {
+  $('#g-msg').textContent = '';
+  try {
+    const body = gMode === 'yaml'
+      ? {spec_yaml: $('#g-specyaml').value}
+      : {spec: readSpec()};
+    const out = await api('/api/generate', body);
+    $('#g-policy').value = out.policy_yaml;
+    $('#g-count').textContent = `· ${out.rule_count} rules`;
+    $('#g-msg').className = 'msg ok';
+    $('#g-msg').textContent = `generated ${out.rule_count} rules (invariants + workflow fast-paths)`;
+  } catch (e) {
+    $('#g-msg').className = 'msg err'; $('#g-msg').textContent = e.message;
+  }
+};
+
+$('#g-validate').onclick = async () => {
+  try {
+    const v = await api('/api/validate', {policy_yaml: $('#g-policy').value});
+    const lines = [...v.errors.map(e => 'ERROR ' + e), ...v.warnings.map(w => 'WARN  ' + w)];
+    $('#g-vmsg').className = 'msg ' + (v.ok ? (v.warnings.length ? 'warn' : 'ok') : 'err');
+    $('#g-vmsg').textContent = (v.ok ? `OK — ${v.rule_count} rules valid` : 'INVALID') +
+      (lines.length ? '\n' + lines.join('\n') : '');
+  } catch (e) {
+    $('#g-vmsg').className = 'msg err'; $('#g-vmsg').textContent = e.message;
+  }
+};
+
+$('#g-to-decide').onclick = () => {
+  $('#d-policy').value = $('#g-policy').value;
+  document.querySelector('nav button[data-tab=decide]').click();
+};
+$('#g-copy').onclick = () => navigator.clipboard.writeText($('#g-policy').value);
+
+// ---- decide tab ----
+function decisionCard(d) {
+  const cls = d.decision;
+  const approver = d.approver ? ` <span class="kv">approver: <b>${d.approver}</b></span>` : '';
+  const reasons = d.reasons.map(r => {
+    const gate = r.code.startsWith('trust.') || r.code.startsWith('context.');
+    return `<li${gate ? ' style="color:var(--escalate)"' : ''}>${r.message} ${r.weight ? `<span class="w">+${r.weight}</span>` : ''}</li>`;
+  }).join('');
+  return `<div class="decision-card">
+    <span class="badge ${cls}">${cls.toUpperCase()}</span>${approver}
+    <div class="riskbar"><div style="width:${d.risk.score}%;background:${RISK_COLOR(d.risk.level)}"></div></div>
+    <div class="kv">risk <b>${d.risk.score}/100</b> [${d.risk.level}]</div>
+    <div class="kv">action <b>${d.action.tool ?? '?'}.${d.action.operation ?? '?'}</b> → category <b>${d.action.category ?? '?'}</b></div>
+    <div class="kv">resource <b>${d.resource.type ?? '?'}</b> env=<b>${d.resource.environment ?? '?'}</b> class=<b>${d.resource.classification ?? '?'}</b> exposure=<b>${d.resource.exposure ?? '?'}</b></div>
+    ${d.matched_rules.length ? `<div class="kv">rules <b>${d.matched_rules.join(', ')}</b></div>` : ''}
+    <ul class="reasons">${reasons}</ul>
+  </div>`;
+}
+
+$('#d-decide').onclick = async () => {
+  try {
+    const d = await api('/api/decide',
+      {policy_yaml: $('#d-policy').value, request_yaml: $('#d-request').value,
+       mode: $('#d-mode').value});
+    $('#d-result').innerHTML = decisionCard(d);
+  } catch (e) {
+    $('#d-result').innerHTML = `<div class="msg err">${e.message}</div>`;
+  }
+};
+
+// ---- replay tab ----
+$('#r-replay').onclick = async () => {
+  try {
+    const out = await api('/api/replay',
+      {policy_yaml: $('#r-policy').value, session_yaml: $('#r-session').value});
+    $('#r-verdict').innerHTML = `· session verdict <span class="badge ${out.worst}" style="font-size:12px;padding:2px 10px">${out.worst.toUpperCase()}</span>`;
+    $('#r-result').innerHTML = out.steps.map((d, i) => {
+      const why = d.reasons.filter(r => r.code.startsWith('rule.') ||
+        r.code.startsWith('dataflow.') || r.code === 'session.destructive_burst' ||
+        r.code === 'session.velocity').map(r => r.message).join(' · ');
+      return `<div class="step">
+        <span class="n">${i + 1}</span>
+        <span class="badge ${d.decision}">${d.decision.toUpperCase()}</span>
+        <div><div class="what">${d.action.tool ?? '?'}.${d.action.operation ?? '?'} <span style="color:var(--muted)">risk ${d.risk.score}</span></div>
+        ${why ? `<div class="why">${why}</div>` : ''}</div>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    $('#r-result').innerHTML = `<div class="msg err">${e.message}</div>`;
+  }
+};
+
+// ---- what-if matrix tab ----
+$('#w-run').onclick = async () => {
+  try {
+    const out = await api('/api/matrix',
+      {policy_yaml: $('#w-policy').value, matrix_yaml: $('#w-matrix').value});
+    const head = out.environments.map(e => `<th>${e}</th>`).join('');
+    const rows = out.rows.map(r => {
+      const cells = r.cells.map(c => {
+        const rules = c.rules.length ? `<span class="r">${c.rules.join(', ')}</span>` : '';
+        return `<td title="risk ${c.risk}/100"><span class="badge ${c.decision}">${c.decision.toUpperCase()}</span>${rules}</td>`;
+      }).join('');
+      return `<tr><td class="rowlabel">${r.label}<br><span class="cat">${r.category}</span></td>${cells}</tr>`;
+    }).join('');
+    $('#w-result').innerHTML = `<div class="gridwrap"><table class="matrix">
+      <tr><th style="text-align:left">action</th>${head}</tr>${rows}</table></div>
+      <p class="hint">Hover a cell for the risk score. Rules shown under each decision are the ones that matched.</p>`;
+  } catch (e) {
+    $('#w-result').innerHTML = `<div class="msg err">${e.message}</div>`;
+  }
+};
+
+// ---- coverage tab ----
+$('#c-run').onclick = async () => {
+  try {
+    const out = await api('/api/coverage',
+      {policy_yaml: $('#c-policy').value, corpus_yaml: $('#c-corpus').value});
+    const t = out.totals;
+    $('#c-summary').innerHTML = `· ${out.sessions.length} sessions`;
+    const sess = out.sessions.map(s =>
+      `<span class="chip">${s.name}: <span class="badge ${s.worst}" style="font-size:10.5px;padding:1px 7px">${s.worst.toUpperCase()}</span> (${s.steps} steps)</span>`).join('');
+    const rows = out.rules.map(r => `
+      <tr class="${r.fires === 0 ? 'dead' : ''}">
+        <td class="mono">${r.id}</td>
+        <td><span class="badge ${r.decision}" style="font-size:10.5px;padding:1px 7px">${r.decision.toUpperCase()}</span></td>
+        <td class="mono">${r.fires === 0 ? 'never' : r.fires + '×'}</td>
+        <td class="mono" style="color:var(--muted)">${r.sessions.join(', ')}</td>
+      </tr>`).join('');
+    const dead = out.never_fired.length
+      ? `<p class="msg warn">never fired: ${out.never_fired.join(', ')} — dead weight against this corpus, or a red line the corpus doesn't test.</p>`
+      : '<p class="msg ok">every rule fired at least once.</p>';
+    $('#c-result').innerHTML = `${sess}
+      <p class="hint" style="margin:8px 0 10px">step decisions — allow: ${t.allow} · escalate: ${t.escalate} · deny: ${t.deny} · built-in data-flow fired ${out.builtin_dataflow_fires}×</p>
+      <table class="cov"><tr><th>rule</th><th>decision</th><th>fires</th><th>in sessions</th></tr>${rows}</table>${dead}`;
+  } catch (e) {
+    $('#c-result').innerHTML = `<div class="msg err">${e.message}</div>`;
+  }
+};
+
+// ---- diff tab ----
+const fmt = (v) => v === undefined || v === null ? '∅' : JSON.stringify(v);
+$('#f-run').onclick = async () => {
+  try {
+    const out = await api('/api/diff',
+      {policy_a_yaml: $('#f-a').value, policy_b_yaml: $('#f-b').value});
+    const blocks = [];
+    if (out.default_decision) blocks.push(`<div class="diffblock"><h3 class="chg">default_decision</h3>
+      <div class="diffrule"><span class="old">${out.default_decision.old}</span> → <span class="new">${out.default_decision.new}</span></div></div>`);
+    if (out.added.length) blocks.push(`<div class="diffblock"><h3 class="add">+ added (${out.added.length})</h3>` +
+      out.added.map(r => `<div class="diffrule"><b>${r.id}</b> <span class="fld">→ ${r.decision}</span><br><span class="fld">${fmt(r.match)}</span></div>`).join('') + '</div>');
+    if (out.removed.length) blocks.push(`<div class="diffblock"><h3 class="rem">− removed (${out.removed.length})</h3>` +
+      out.removed.map(r => `<div class="diffrule"><b>${r.id}</b> <span class="fld">→ ${r.decision}</span></div>`).join('') + '</div>');
+    if (out.changed.length) blocks.push(`<div class="diffblock"><h3 class="chg">~ changed (${out.changed.length})</h3>` +
+      out.changed.map(r => `<div class="diffrule"><b>${r.id}</b><br>` +
+        r.fields.map(f => `<span class="fld">${f.field}:</span> <span class="old">${fmt(f.old)}</span> → <span class="new">${fmt(f.new)}</span>`).join('<br>') +
+        '</div>').join('') + '</div>');
+    $('#f-result').innerHTML = blocks.length ? blocks.join('')
+      : '<p class="msg ok">policies are semantically identical.</p>';
+  } catch (e) {
+    $('#f-result').innerHTML = `<div class="msg err">${e.message}</div>`;
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-authz/schema/policy.schema.json",
+  "title": "Agent Authorization Policy",
+  "description": "An ordered set of contextual authorization rules. Matched against the request fact namespace; the most restrictive matched decision wins.",
+  "type": "object",
+  "properties": {
+    "version": {"type": "integer"},
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "owner": {"type": "string"}
+      }
+    },
+    "default_decision": {"enum": ["allow", "escalate", "deny"]},
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "description": {"type": "string"},
+          "priority": {"type": "integer"},
+          "risk": {"type": "integer", "minimum": 0, "maximum": 100},
+          "decision": {"enum": ["allow", "escalate", "deny"]},
+          "approver": {"enum": ["user", "security"]},
+          "match": {
+            "type": "object",
+            "description": "fact-path: condition. All conditions AND together. Conditions may be a scalar (equality), a list (any-of), '*' (present), an operator string ('>=confidential', '!=cache'), or a regex ('~prod-.*').",
+            "additionalProperties": true
+          }
+        },
+        "required": ["id", "decision"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["version", "rules"],
+  "additionalProperties": false
+}

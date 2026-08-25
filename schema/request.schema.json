@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-authz/schema/request.schema.json",
+  "title": "Agent Authorization Request",
+  "description": "One (principal, action, resource, data, context) tuple plus the session history that preceded it. Fed to the engine to produce an ALLOW/ESCALATE/DENY decision.",
+  "type": "object",
+  "properties": {
+    "principal": {
+      "type": "object",
+      "properties": {
+        "human": {"type": "string"},
+        "agent": {"type": "string"},
+        "identity_model": {"enum": ["user-inherited", "agent-owned", "unknown"]}
+      },
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "tool": {"type": "string"},
+        "operation": {"type": "string"},
+        "category": {"enum": ["read", "write", "destructive", "execute", "privilege", "network-egress", "credential", "unknown"]},
+        "raw_command": {"type": "string"},
+        "args": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "resource": {
+      "type": "object",
+      "properties": {
+        "type": {"type": "string"},
+        "id": {"type": "string"},
+        "environment": {"enum": ["local", "development", "staging", "production"]},
+        "classification": {"enum": ["public", "internal", "confidential", "restricted"]},
+        "exposure": {"enum": ["private", "internal", "public"]},
+        "labels": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "data": {
+      "type": "object",
+      "properties": {
+        "classification": {"enum": ["public", "internal", "confidential", "restricted"]},
+        "produces": {
+          "type": "string",
+          "description": "Label for the data this step outputs, so later steps can declare it as an input."
+        },
+        "consumes": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Labels of the data this step takes as input. Enables precise taint lineage; omit for the conservative session-wide fallback, [] for 'carries nothing'."
+        },
+        "labels": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "context": {"type": "object"},
+    "attested": {
+      "type": "array",
+      "items": {"enum": ["action.category", "session.history", "data.lineage",
+                          "resource.environment", "resource.classification",
+                          "resource.exposure"]},
+      "description": "Fields the ENFORCEMENT POINT independently derived and vouches for — never a claim by the agent. In enforcement mode, self-declared action.category / session.history / data.consumes are ignored unless listed here. See references/trust-model.md."
+    },
+    "timestamp": {
+      "type": ["number", "string"],
+      "description": "Epoch seconds or ISO 8601. Enables velocity facts when history entries also carry timestamps."
+    },
+    "session": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Authenticated session identifier naming a PDP-owned record in a SessionStore. In enforcement mode this, not inline history, is the trustworthy source of session state."
+        },
+        "history": {
+          "type": "array",
+          "description": "Prior actions in this agent session, oldest first. SELF-DECLARED: ignored in enforcement mode unless 'session.history' is attested or a session id resolves to a stored record.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {"$ref": "#/properties/action"},
+              "resource": {"$ref": "#/properties/resource"},
+              "data": {"$ref": "#/properties/data"},
+              "timestamp": {"$ref": "#/properties/timestamp"}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["action"],
+  "additionalProperties": false
+}

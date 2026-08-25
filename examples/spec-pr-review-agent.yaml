@@ -1,0 +1,13 @@
+# Spec for /generate-policy: a PR-review agent that reads code, comments on
+# GitHub PRs, runs tests locally, and cleans build dirs. No public egress.
+name: pr-review-agent
+identity_model: user-inherited
+default_decision: escalate
+max_read_classification: internal
+public_egress: false
+capabilities:
+  - {tool: github, operation: list_pulls,     environments: [development]}
+  - {tool: github, operation: get_pull_diff,  environments: [development]}
+  - {tool: github, operation: create_review,  environments: [development]}
+  - {tool: bash,   operation: "npm test",     environments: [local]}
+  - {tool: bash,   operation: "rm -rf ./build", environments: [local]}

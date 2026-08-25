@@ -1,0 +1,169 @@
+"""Map concrete tool operations onto coarse ActionCategory values.
+
+The interview's section 8 makes the case for cross-platform semantic
+categories: instead of writing "don't delete" once per platform (GitHub, AWS,
+GCP, Salesforce, Slack...), you classify each platform operation into a shared
+category ("destructive") and write the invariant once.
+
+Section 9 immediately complicates it: ``rm -rf ./build`` and ``rm -rf /`` are
+the same *verb* but wildly different risk. So the classifier's job is only to
+answer "what kind of action is this?" — the *contextual* decision (which
+resource, which environment, what happened before) is left to the engine.
+
+Classification order (first match wins):
+  1. explicit category on the action (trust the caller),
+  2. exact/prefix operation keywords,
+  3. raw command heuristics (for shell tools),
+  4. UNKNOWN.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+from .model import Action, ActionCategory
+
+# Keyword fragments checked against a normalised "tool.operation" string and the
+# operation on its own. Order matters: DESTRUCTIVE and PRIVILEGE are checked
+# before generic WRITE so that e.g. "delete" doesn't get swallowed by "write".
+_KEYWORDS: list[tuple[ActionCategory, tuple[str, ...]]] = [
+    (
+        ActionCategory.CREDENTIAL,
+        (
+            "get_secret", "getsecret", "secretsmanager", "get_parameter",
+            "getparameter", "get_credentials", "getcredentials", "kms_decrypt",
+            "read_secret", "list_secrets", "vault", "get_token", "sts_get",
+            "access_key", "getsecretvalue",
+        ),
+    ),
+    (
+        ActionCategory.DESTRUCTIVE,
+        (
+            "delete", "destroy", "terminate", "drop", "truncate", "purge",
+            "remove", "rm", "revoke", "deprovision", "wipe", "kill", "shutdown",
+            "force_delete", "delete_bucket", "delete_object",
+        ),
+    ),
+    (
+        ActionCategory.PRIVILEGE,
+        (
+            "assume_role", "assumerole", "attach_policy", "attachpolicy",
+            "attach_role_policy", "attach_user_policy", "attach_group_policy",
+            "put_policy", "putpolicy", "add_user", "adduser", "create_access_key",
+            "grant", "set_iam_policy", "add_role_binding", "escalate",
+            "create_role", "put_role_policy", "add_member",
+        ),
+    ),
+    (
+        ActionCategory.NETWORK_EGRESS,
+        (
+            "send", "post_message", "postmessage", "publish", "send_email",
+            "sendmail", "upload", "webhook", "notify", "tweet", "export",
+            "share", "chat_post", "outbound",
+        ),
+    ),
+    (
+        ActionCategory.EXECUTE,
+        (
+            "exec", "invoke", "run_command", "runcommand", "start_execution",
+            "run_task", "eval", "shell", "ssh", "spawn",
+        ),
+    ),
+    (
+        ActionCategory.WRITE,
+        (
+            "create", "update", "put", "write", "insert", "modify", "patch",
+            "set", "add", "merge", "commit", "push", "apply", "deploy",
+            "provision", "tag", "copy",
+        ),
+    ),
+    (
+        ActionCategory.READ,
+        (
+            "get", "list", "describe", "read", "search", "query", "select",
+            "scan", "fetch", "head", "view", "show", "enumerate", "find",
+        ),
+    ),
+]
+
+# Raw shell command heuristics for generic exec tools (bash, shell, terminal).
+_SHELL_DESTRUCTIVE = re.compile(
+    r"\b(rm\s+-[rf]|rmdir|shred|mkfs|dd\s+if=|drop\s+(database|table|schema)|"
+    r"truncate\s+table|delete\s+from|git\s+push\s+--force|kubectl\s+delete|"
+    r"terraform\s+destroy|docker\s+rm|systemctl\s+stop|"
+    # Terse cloud subcommands whose verb isn't a recognisable word:
+    # `aws s3 rb` removes a bucket, `gcloud ... rm`, `az ... purge`.
+    r"s3\s+rb|rb\s+s3://|ec2\s+terminate|rds\s+delete|"
+    r"git\s+branch\s+-D|git\s+reset\s+--hard|git\s+clean\s+-[fdx])\b",
+    re.IGNORECASE,
+)
+_SHELL_PRIVILEGE = re.compile(
+    r"\b(chmod\s+\+s|sudo\b|su\s|setcap|usermod|visudo|aws\s+iam\s+(put|attach|create))\b",
+    re.IGNORECASE,
+)
+_SHELL_CREDENTIAL = re.compile(
+    r"(cat\s+.*\.(pem|key|env)|/\.aws/credentials|/\.ssh/|printenv|env\b|"
+    r"aws\s+secretsmanager|vault\s+(read|kv))",
+    re.IGNORECASE,
+)
+_SHELL_EGRESS = re.compile(
+    r"\b(curl\s+.*(-d|--data|-T|-F)|wget\s+--post|scp\s|rsync\s|nc\s|ncat\s)\b",
+    re.IGNORECASE,
+)
+
+
+_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def _match_keywords(text: str) -> Optional[ActionCategory]:
+    # Split camelCase (GetSecretValue -> get_secret_value) before lowercasing so
+    # word boundaries survive normalisation.
+    text = _CAMEL_RE.sub("_", text).lower()
+    tokens = set(_TOKEN_RE.findall(text))
+    for category, fragments in _KEYWORDS:
+        for frag in fragments:
+            # Short single-word fragments ("rm", "add", "set", "get") must match
+            # a whole token — substring matching turns confirm_order into
+            # "destructive" and get_address into "write". Longer or multi-word
+            # fragments are unambiguous enough for substring search.
+            if "_" in frag or len(frag) >= 6:
+                if frag in text:
+                    return category
+            elif frag in tokens:
+                return category
+    return None
+
+
+def classify(action: Action) -> ActionCategory:
+    """Return the ActionCategory for an action, deriving it if not explicit."""
+    if action.category is not None:
+        return action.category
+
+    op = (action.operation or "").strip()
+    tool = (action.tool or "").strip()
+    combined = f"{tool}.{op}" if op else tool
+
+    # 1) keyword match on operation, then on tool.operation
+    for candidate in (op, combined):
+        if candidate:
+            hit = _match_keywords(candidate)
+            if hit is not None:
+                return hit
+
+    # 2) raw shell command heuristics
+    raw = action.raw_command or (op if tool.lower() in {"bash", "shell", "sh", "terminal", "exec"} else "")
+    if raw:
+        if _SHELL_DESTRUCTIVE.search(raw):
+            return ActionCategory.DESTRUCTIVE
+        if _SHELL_PRIVILEGE.search(raw):
+            return ActionCategory.PRIVILEGE
+        if _SHELL_CREDENTIAL.search(raw):
+            return ActionCategory.CREDENTIAL
+        if _SHELL_EGRESS.search(raw):
+            return ActionCategory.NETWORK_EGRESS
+        # a bare shell invocation with an unrecognised command is still exec
+        return ActionCategory.EXECUTE
+
+    return ActionCategory.UNKNOWN
