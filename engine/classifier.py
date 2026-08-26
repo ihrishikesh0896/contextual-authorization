@@ -12,9 +12,14 @@ resource, which environment, what happened before) is left to the engine.
 
 Classification order (first match wins):
   1. explicit category on the action (trust the caller),
-  2. exact/prefix operation keywords,
-  3. raw command heuristics (for shell tools),
-  4. UNKNOWN.
+  2. raw shell-command structure (for shell tools) — checked *before* keywords,
+     because token matching over a whole command line is unreliable: a path like
+     ``~/.ssh/id_rsa`` contains the token "ssh" (an EXECUTE keyword) and
+     ``aws sts get-session-token`` contains "get" (a READ keyword), so loose
+     matching would mask a credential read. Command *shape* is the better signal.
+  3. exact/prefix operation keywords (for structured API ops like s3.DeleteObject),
+  4. a bare shell invocation with no recognised structure -> EXECUTE,
+  5. UNKNOWN.
 """
 
 from __future__ import annotations
@@ -89,7 +94,10 @@ _KEYWORDS: list[tuple[ActionCategory, tuple[str, ...]]] = [
 
 # Raw shell command heuristics for generic exec tools (bash, shell, terminal).
 _SHELL_DESTRUCTIVE = re.compile(
-    r"\b(rm\s+-[rf]|rmdir|shred|mkfs|dd\s+if=|drop\s+(database|table|schema)|"
+    # `rm -[a-z]+` matches any flag combo (rm -rf, -fr, -rfv); the earlier
+    # `rm\s+-[rf]` never matched "-rf" because \b fails between r and f, so plain
+    # rm was only caught by the "rm" keyword — which a leading `sudo` could mask.
+    r"\b(rm\s+-[a-z]+|rmdir|shred|mkfs|dd\s+if=|drop\s+(database|table|schema)|"
     r"truncate\s+table|delete\s+from|git\s+push\s+--force|kubectl\s+delete|"
     r"terraform\s+destroy|docker\s+rm|systemctl\s+stop|"
     # Terse cloud subcommands whose verb isn't a recognisable word:
@@ -104,7 +112,9 @@ _SHELL_PRIVILEGE = re.compile(
 )
 _SHELL_CREDENTIAL = re.compile(
     r"(cat\s+.*\.(pem|key|env)|/\.aws/credentials|/\.ssh/|printenv|env\b|"
-    r"aws\s+secretsmanager|vault\s+(read|kv))",
+    r"aws\s+secretsmanager|vault\s+(read|kv)|"
+    # temporary-credential grabs: taint the session even if the call alone is ok.
+    r"sts\s+get-session-token|get-session-token|get-federation-token)",
     re.IGNORECASE,
 )
 _SHELL_EGRESS = re.compile(
@@ -145,15 +155,12 @@ def classify(action: Action) -> ActionCategory:
     tool = (action.tool or "").strip()
     combined = f"{tool}.{op}" if op else tool
 
-    # 1) keyword match on operation, then on tool.operation
-    for candidate in (op, combined):
-        if candidate:
-            hit = _match_keywords(candidate)
-            if hit is not None:
-                return hit
-
-    # 2) raw shell command heuristics
-    raw = action.raw_command or (op if tool.lower() in {"bash", "shell", "sh", "terminal", "exec"} else "")
+    # 1) raw shell command structure — for shell tools this is checked *before*
+    #    keyword matching, because token matching over a full command line is
+    #    unreliable (a path can carry a token that means something else).
+    raw = action.raw_command or (
+        op if tool.lower() in {"bash", "shell", "sh", "terminal", "exec"} else ""
+    )
     if raw:
         if _SHELL_DESTRUCTIVE.search(raw):
             return ActionCategory.DESTRUCTIVE
@@ -163,7 +170,16 @@ def classify(action: Action) -> ActionCategory:
             return ActionCategory.CREDENTIAL
         if _SHELL_EGRESS.search(raw):
             return ActionCategory.NETWORK_EGRESS
-        # a bare shell invocation with an unrecognised command is still exec
+
+    # 2) keyword match on operation, then on tool.operation (structured API ops)
+    for candidate in (op, combined):
+        if candidate:
+            hit = _match_keywords(candidate)
+            if hit is not None:
+                return hit
+
+    # 3) a bare shell invocation with an unrecognised command is still exec
+    if raw:
         return ActionCategory.EXECUTE
 
     return ActionCategory.UNKNOWN

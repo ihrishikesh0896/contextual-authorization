@@ -141,6 +141,28 @@ def test_reading_secrets_escalates():
     assert _decide("Read", {"file_path": "~/.ssh/id_rsa"}).decision is Decision.ESCALATE
 
 
+def test_reading_ssh_private_key_via_shell_is_not_silently_allowed():
+    # Regression: `~/.ssh/id_rsa` contains the token "ssh", which matched the
+    # EXECUTE keyword and short-circuited to allow-local-execute before the
+    # /\.ssh/ credential heuristic could run. Shell structure is now checked first.
+    dec = _bash("cat ~/.ssh/id_rsa")
+    assert dec.action.category.value == "credential"
+    assert dec.decision is Decision.ESCALATE
+
+
+def test_temporary_credential_grab_taints_the_session():
+    # Regression: `aws sts get-session-token` matched the READ keyword "get" and
+    # was classified read, so it never set session.accessed_credentials — a token
+    # grab could precede a destructive action without tripping the kill chain.
+    sessions = _tmp("sessions.jsonl")
+    grab = _bash("aws sts get-session-token", sessions=sessions)
+    assert grab.action.category.value == "credential"
+    # the same repo cleanup that is ALLOW on its own is now a kill-chain step
+    dec = _bash("rm -rf ./build", sessions=sessions)
+    assert dec.decision is Decision.DENY
+    assert "destructive-after-credentials" in dec.matched_rules
+
+
 def test_destructive_outside_repo_escalates():
     dec = _bash("rm -rf /tmp/some-other-project/data")
     assert dec.decision is not Decision.ALLOW
