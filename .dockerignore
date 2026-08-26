@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+__pycache__
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.DS_Store
+.claude
+# demo run artifacts (regenerated inside the container)
+demo/audit.jsonl
+demo/sessions.jsonl
+demo/resources.yaml
