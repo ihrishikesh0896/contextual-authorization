@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="1400" viewBox="0 0 1320 1400" font-family="Segoe UI, sans-serif">
-<rect width="1320" height="1400" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="1400" viewBox="0 0 1420 1400" font-family="Segoe UI, sans-serif">
+<rect width="1420" height="1400" fill="#ffffff"/>
 <defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#343a40"/></marker></defs>
 <line x1="600" y1="106" x2="600" y2="150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="600" y1="216" x2="600" y2="262" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
@@ -14,16 +14,16 @@
 <line x1="577" y1="1094" x2="570" y2="1150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="651" y1="1094" x2="810" y2="1150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="565" y1="1220" x2="565" y2="1264" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="730" y1="946" x2="820" y2="947" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<text x="781" y="942" font-size="12" fill="#343a40">build record</text>
-<line x1="990" y1="996" x2="990" y2="1024" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="990" y1="100" x2="990" y2="150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="990" y1="230" x2="990" y2="278" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="990" y1="388" x2="990" y2="420" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="938" y1="512" x2="651" y2="764" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<text x="800" y="634" font-size="12" fill="#343a40">feeds the rule match</text>
-<polyline points="1160,1054 1245,1054 1245,333 1160,333" fill="none" stroke="#343a40" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ah)"/>
-<text x="1087" y="690" font-size="12" fill="#343a40">report --against  (test a candidate first)</text>
+<line x1="730" y1="946" x2="900" y2="947" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<text x="821" y="942" font-size="12" fill="#343a40">build record</text>
+<line x1="1070" y1="996" x2="1070" y2="1024" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="1070" y1="100" x2="1070" y2="150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="1070" y1="230" x2="1070" y2="278" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="1070" y1="388" x2="1070" y2="420" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="1007" y1="512" x2="662" y2="764" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<text x="840" y="634" font-size="12" fill="#343a40">feeds the rule match</text>
+<polyline points="1240,1054 1325,1054 1325,333 1240,333" fill="none" stroke="#343a40" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ah)"/>
+<text x="1167" y="690" font-size="12" fill="#343a40">report --against  (test a candidate first)</text>
 <rect x="400" y="40" width="400" height="66" rx="10" fill="#a5d8ff" stroke="#1e1e1e" stroke-width="2"/>
 <text x="600" y="70" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">AI agent issues a tool call</text>
 <text x="600" y="87" font-size="13" text-anchor="middle" font-weight="bold" fill="#1e1e1e">$ rm -rf /   ·   aws s3 rb s3://payments-prod-backups</text>
@@ -70,29 +70,29 @@
 <text x="565" y="1292" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">Human approver  (user | security)</text>
 <text x="565" y="1309" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">from matched rule.approver</text>
 <text x="565" y="1326" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">approve → proceeds   ·   reject → blocked</text>
-<rect x="820" y="900" width="340" height="96" rx="10" fill="#b2f2bb" stroke="#1e1e1e" stroke-width="2"/>
-<text x="990" y="936" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">pdr.py — build_pdr()</text>
-<text x="990" y="953" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">principal · action · resource · decision</text>
-<text x="990" y="970" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">evidence.facts + floors · versions {engine, policy}</text>
-<rect x="820" y="1024" width="340" height="60" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
-<text x="990" y="1059" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">audit.jsonl (append-only, replayable)</text>
-<rect x="820" y="40" width="340" height="60" rx="10" fill="#d0ebff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="990" y="67" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">agent spec (YAML)</text>
-<text x="990" y="84" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">identity · workflow · max-read class · egress?</text>
-<rect x="820" y="150" width="340" height="80" rx="10" fill="#96f2d7" stroke="#1e1e1e" stroke-width="2"/>
-<text x="990" y="178" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">engine/generate.py  ·  webapp "generate" tab</text>
-<text x="990" y="195" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">least-privilege synthesis + invariants</text>
-<text x="990" y="212" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">(engine/validate.py lints it)</text>
-<rect x="820" y="278" width="340" height="110" rx="10" fill="#ffec99" stroke="#1e1e1e" stroke-width="2"/>
-<text x="990" y="312" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">POLICY PLANE — policies/*.yaml on disk</text>
-<text x="990" y="330" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">default: policies/local-dev.yaml (version: N)</text>
-<text x="990" y="347" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">also: baseline.yaml · generated policies</text>
-<text x="990" y="364" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">override: AGENT_AUTHZ_POLICY  /  --policy</text>
-<rect x="820" y="420" width="340" height="92" rx="10" fill="#e9ecef" stroke="#1e1e1e" stroke-width="2"/>
-<text x="990" y="445" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">loaded into the PDP</text>
-<text x="990" y="463" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">in-process: decide_once opens + load_policy()</text>
-<text x="990" y="480" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">daemon: PDPRuntime holds it warm,</text>
-<text x="990" y="497" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">hot-reloads on file mtime change</text>
+<rect x="900" y="900" width="340" height="96" rx="10" fill="#b2f2bb" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1070" y="936" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">pdr.py — build_pdr()</text>
+<text x="1070" y="953" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">principal · action · resource · decision</text>
+<text x="1070" y="970" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">evidence.facts + floors · versions {engine, policy}</text>
+<rect x="900" y="1024" width="340" height="60" rx="10" fill="#d3f9d8" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1070" y="1059" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">audit.jsonl (append-only, replayable)</text>
+<rect x="900" y="40" width="340" height="60" rx="10" fill="#d0ebff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1070" y="67" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">agent spec (YAML)</text>
+<text x="1070" y="84" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">identity · workflow · max-read class · egress?</text>
+<rect x="900" y="150" width="340" height="80" rx="10" fill="#96f2d7" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1070" y="178" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">engine/generate.py  ·  webapp "generate" tab</text>
+<text x="1070" y="195" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">least-privilege synthesis + invariants</text>
+<text x="1070" y="212" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">(engine/validate.py lints it)</text>
+<rect x="900" y="278" width="340" height="110" rx="10" fill="#ffec99" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1070" y="312" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">POLICY PLANE — policies/*.yaml on disk</text>
+<text x="1070" y="330" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">default: policies/local-dev.yaml (version: N)</text>
+<text x="1070" y="347" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">also: baseline.yaml · generated policies</text>
+<text x="1070" y="364" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">override: AGENT_AUTHZ_POLICY  /  --policy</text>
+<rect x="900" y="420" width="340" height="92" rx="10" fill="#e9ecef" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1070" y="445" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">loaded into the PDP</text>
+<text x="1070" y="463" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">in-process: decide_once opens + load_policy()</text>
+<text x="1070" y="480" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">daemon: PDPRuntime holds it warm,</text>
+<text x="1070" y="497" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">hot-reloads on file mtime change</text>
 <rect x="30" y="544" width="362" height="352" rx="10" fill="#ffec99" stroke="#1e1e1e" stroke-width="2"/>
 <text x="211" y="639" font-size="13" text-anchor="middle" font-weight="bold" fill="#1e1e1e">worked examples (command → signal → rule → decision)</text>
 <text x="211" y="657" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e"></text>
