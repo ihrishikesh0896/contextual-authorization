@@ -156,6 +156,43 @@ Drop this directory into your skills path. Workflows: `/check-permission`,
 `/analyze-agent`, `/analyze-session`, `/generate-policy`, `/threat-model-agent`,
 `/review-architecture`. See [`SKILL.md`](SKILL.md).
 
+## Adaptability
+
+The decision layer never sees the model or the agent product — it only sees
+resolved tool calls — so adapting it to your setup goes from config to a small
+amount of code, cheapest first:
+
+1. **Config only — adapt it to your environment.** Teach the resolver your real
+   resources in `~/.agent-authz/resources.yaml`: which names are
+   production/restricted, your public sinks, your scratch dirs. This is how you
+   remove false prompts without touching Python. Point at your own policy with
+   `AGENT_AUTHZ_POLICY`, and arm with `--enforce` when ready.
+2. **Author the policy — adapt the rules.** Write an agent spec and let
+   `engine/generate.py` emit a least-privilege policy, or hand-edit
+   `policies/*.yaml`. Replay it over your real recorded traffic
+   (`python -m hook.report --against <policy>`) *before* arming. The rules are
+   the policy plane — entirely yours.
+3. **Extend the classifier — adapt to your platforms.** `engine/classifier.py`
+   maps operations to semantic categories. Add your platforms' verbs
+   (GCP, Salesforce, internal APIs) so one invariant ("no destructive in prod")
+   covers them without per-tool rules.
+4. **New enforcement surface — adapt to other agents.** The hook is Claude
+   Code-specific. To gate Cursor, Copilot, an MCP agent, or CI, write a thin
+   *adapter* that turns that surface's action into a request payload (what
+   `hook/resolver.py` does) and calls the PDP — `decide_once()` in-process or the
+   daemon socket. The engine, policy, and PDR contract stay identical; this is
+   the seam `PDPRuntime` was built for.
+5. **Change the failure posture — adapt for server-side.** The laptop build fails
+   *open* (availability over security). A server deployment flips that to
+   fail-closed, runs the daemon as a service, and centralizes the policy plane —
+   wiring, not a rewrite.
+
+The through-line: **policy + resources + classifier adapt it to your
+*environment* (config/data); a new adapter adapts it to a new *agent* (small
+code, same core).** Everything left of the adapter is already reusable — that is
+the "agent-agnostic PDP" claim, and it holds because the PDP never sees the
+surface.
+
 ## Roadmap
 
 - **v1 (this):** reasoning + policy generation + deterministic decision engine.
