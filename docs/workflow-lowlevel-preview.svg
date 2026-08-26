@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="1400" viewBox="0 0 1320 1400" font-family="Segoe UI, sans-serif">
 <rect width="1320" height="1400" fill="#ffffff"/>
 <defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#343a40"/></marker></defs>
-<line x1="580" y1="106" x2="580" y2="150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="216" x2="580" y2="262" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="328" x2="580" y2="374" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="460" x2="580" y2="500" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="554" x2="580" y2="584" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="638" x2="580" y2="668" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="734" x2="580" y2="764" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="580" y1="854" x2="580" y2="886" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="106" x2="600" y2="150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="216" x2="600" y2="262" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="328" x2="600" y2="374" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="460" x2="600" y2="500" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="554" x2="600" y2="584" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="638" x2="600" y2="664" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="600" y1="748" x2="600" y2="764" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="593" y1="854" x2="589" y2="886" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="580" y1="1004" x2="580" y2="1044" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="502" y1="1094" x2="329" y2="1150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="577" y1="1094" x2="570" y2="1150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
@@ -20,36 +20,37 @@
 <line x1="990" y1="100" x2="990" y2="150" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="990" y1="230" x2="990" y2="278" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
 <line x1="990" y1="388" x2="990" y2="420" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<line x1="935" y1="512" x2="634" y2="764" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
-<text x="790" y="634" font-size="12" fill="#343a40">feeds the rule match</text>
+<line x1="938" y1="512" x2="651" y2="764" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<text x="800" y="634" font-size="12" fill="#343a40">feeds the rule match</text>
 <polyline points="1160,1054 1245,1054 1245,333 1160,333" fill="none" stroke="#343a40" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ah)"/>
 <text x="1087" y="690" font-size="12" fill="#343a40">report --against  (test a candidate first)</text>
-<rect x="400" y="40" width="360" height="66" rx="10" fill="#a5d8ff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="70" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">AI agent issues a tool call</text>
-<text x="580" y="87" font-size="13" text-anchor="middle" font-weight="bold" fill="#1e1e1e">$ rm -rf /   ·   aws s3 rb s3://payments-prod-backups</text>
-<rect x="400" y="150" width="360" height="66" rx="10" fill="#d0ebff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="180" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">Claude Code — PreToolUse hook fires</text>
-<text x="580" y="197" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">stdin JSON: { session_id, cwd, tool_name, tool_input }</text>
-<rect x="400" y="262" width="360" height="66" rx="10" fill="#e9ecef" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="292" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">hook/claude_code.py  (stdlib-only thin client)</text>
-<text x="580" y="309" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">try daemon socket  →  else decide in-process (fallback)</text>
-<rect x="400" y="374" width="360" height="86" rx="10" fill="#96f2d7" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="405" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">resolver.py — raw call → resolved facts</text>
-<text x="580" y="422" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">resource · environment · exposure · path_scope</text>
-<text x="580" y="439" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">signals: fs scope · git remote · naming · resources.yaml</text>
-<rect x="400" y="500" width="360" height="54" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="524" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">trust boundary — sanitize()  (enforcement)</text>
-<text x="580" y="541" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">drop self-declared category / history / consumes</text>
-<rect x="400" y="584" width="360" height="54" rx="10" fill="#e5dbff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="608" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">classifier.py</text>
-<text x="580" y="625" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">operation → semantic category (destructive / credential / …)</text>
-<rect x="400" y="668" width="360" height="66" rx="10" fill="#e5dbff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="698" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">SessionStore (PDP-owned, append-only)</text>
-<text x="580" y="715" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">history → accessed_credentials · category_sequence · velocity · taints</text>
-<rect x="400" y="764" width="360" height="90" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
-<text x="580" y="797" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">evaluate.py — build_facts + rule match</text>
-<text x="580" y="814" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">most-restrictive wins · default = fallback</text>
-<text x="580" y="831" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">+ data-flow floor · context-gap floor (fail-closed)</text>
+<rect x="400" y="40" width="400" height="66" rx="10" fill="#a5d8ff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="70" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">AI agent issues a tool call</text>
+<text x="600" y="87" font-size="13" text-anchor="middle" font-weight="bold" fill="#1e1e1e">$ rm -rf /   ·   aws s3 rb s3://payments-prod-backups</text>
+<rect x="400" y="150" width="400" height="66" rx="10" fill="#d0ebff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="180" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">Claude Code — PreToolUse hook fires</text>
+<text x="600" y="197" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">stdin JSON: { session_id, cwd, tool_name, tool_input }</text>
+<rect x="400" y="262" width="400" height="66" rx="10" fill="#e9ecef" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="292" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">hook/claude_code.py  (stdlib-only thin client)</text>
+<text x="600" y="309" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">try daemon socket  →  else decide in-process (fallback)</text>
+<rect x="400" y="374" width="400" height="86" rx="10" fill="#96f2d7" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="405" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">resolver.py — raw call → resolved facts</text>
+<text x="600" y="422" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">resource · environment · exposure · path_scope</text>
+<text x="600" y="439" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">signals: fs scope · git remote · naming · resources.yaml</text>
+<rect x="400" y="500" width="400" height="54" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="524" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">trust boundary — sanitize()  (enforcement)</text>
+<text x="600" y="541" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">drop self-declared category / history / consumes</text>
+<rect x="400" y="584" width="400" height="54" rx="10" fill="#e5dbff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="608" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">classifier.py</text>
+<text x="600" y="625" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">operation → semantic category (destructive / credential / …)</text>
+<rect x="400" y="664" width="400" height="84" rx="10" fill="#e5dbff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="694" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">SessionStore (PDP-owned, append-only)</text>
+<text x="600" y="711" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">history → accessed_credentials · category_sequence</text>
+<text x="600" y="728" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">· velocity · taints</text>
+<rect x="400" y="764" width="400" height="90" rx="10" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="600" y="797" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">evaluate.py — build_facts + rule match</text>
+<text x="600" y="814" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">most-restrictive wins · default = fallback</text>
+<text x="600" y="831" font-size="13" text-anchor="middle" font-weight="normal" fill="#1e1e1e">+ data-flow floor · context-gap floor (fail-closed)</text>
 <polygon points="580.0,886 730,945.0 580.0,1004 430,945.0" fill="#ffec99" stroke="#1e1e1e" stroke-width="2"/>
 <text x="580" y="933" font-size="13" text-anchor="middle" font-weight="bold" fill="#1e1e1e">Decision</text>
 <text x="580" y="950" font-size="13" text-anchor="middle" font-weight="bold" fill="#1e1e1e">ALLOW · ESCALATE · DENY</text>
