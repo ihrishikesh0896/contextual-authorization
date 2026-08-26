@@ -1,15 +1,19 @@
 # agent-authz
 
-**A contextual authorization reasoning + policy engine for AI agents**, packaged
-as a Claude Skill.
+<p align="center">
+  <img src="docs/title_context.png" width="760" alt="agent-authz — from 'can it?' to 'should it?'">
+</p>
 
-The problem it targets (distilled from an agent-security interview): the danger
-of AI agents is not intelligence —
-it is that non-judgmental, machine-speed software is handed permissions designed
-for humans, against production systems that are already over-permissioned. Lots
-of tools can tell you *what an agent did*; the unsolved, higher-value question is
-**"should the agent have been allowed to do it?"** — a contextual authorization
-decision. That is what this does.
+**A contextual, _adaptable_ authorization layer for AI agents** — shipped as a
+Claude Skill, but built as a portable **Policy Decision Point (PDP)** you point at
+any environment and any agent.
+
+The problem it targets (distilled from an agent-security interview): the danger of
+AI agents is not intelligence — it is that non-judgmental, machine-speed software
+is handed permissions designed for humans, against production systems that are
+already over-permissioned. Lots of tools can tell you *what an agent did*; the
+unsolved, higher-value question is **"should the agent have been allowed to do
+it?"** — a contextual authorization decision.
 
 It is **not a prompt that gives security advice.** It is a real, deterministic
 policy engine that answers:
@@ -18,6 +22,61 @@ policy engine that answers:
 AuthZ = f(user_identity, agent_identity, action, resource, data,
           session_state, environment)  →  ALLOW | ESCALATE | DENY  (+ risk, reasons)
 ```
+
+## Architecture — three planes (and why it's adaptable)
+
+<p align="center">
+  <img src="docs/arch-contextual-authz.svg" width="820" alt="Three planes: policy, PDP runtime, enforcement surfaces">
+</p>
+
+The design deliberately splits into three planes:
+
+- **Policy plane** — the rules (`policies/*.yaml`). *What* is allowed.
+- **PDP runtime** — the deterministic engine that decides. It **never sees the
+  model or the agent product**; it only sees a resolved tool call.
+- **Enforcement surfaces** — where actions are observed and acted on (today a
+  Claude Code hook; tomorrow an MCP gateway, an eBPF sensor, CI).
+
+That separation *is* the project. Because the core never sees the surface, you
+**adapt the edges and the core stays put** — which is exactly what the next
+section is about, and the main thing worth discussing.
+
+## Adaptability
+
+**This is the point of the project.** Not "a Claude Code hook" — a portable PDP
+you can bend to your environment and to *other* agents with effort that scales
+from config to a little code. Cheapest first:
+
+1. **Config only — adapt it to your environment.** Teach the resolver your real
+   resources in `~/.agent-authz/resources.yaml`: which names are
+   production/restricted, your public sinks, your scratch dirs. This removes
+   false prompts without touching Python. Point at your own policy with
+   `AGENT_AUTHZ_POLICY`; arm with `--enforce` when ready.
+2. **Author the policy — adapt the rules.** Write an agent spec and let
+   `engine/generate.py` emit a least-privilege policy, or hand-edit
+   `policies/*.yaml`. Replay it over your real recorded traffic
+   (`python -m hook.report --against <policy>`) *before* arming. The rules are
+   the policy plane — entirely yours.
+3. **Extend the classifier — adapt to your platforms.** `engine/classifier.py`
+   maps operations to semantic categories. Add your platforms' verbs (GCP,
+   Salesforce, internal APIs) so one invariant ("no destructive in prod") covers
+   them without per-tool rules.
+4. **New enforcement surface — adapt to other agents.** The hook is Claude
+   Code-specific. To gate Cursor, Copilot, an MCP agent, or CI, write a thin
+   *adapter* that turns that surface's action into a request payload (what
+   `hook/resolver.py` does) and calls the PDP — `decide_once()` in-process or the
+   daemon socket. The engine, policy, and PDR contract stay identical; this is
+   the seam `PDPRuntime` was built for.
+5. **Change the failure posture — adapt for server-side.** The laptop build fails
+   *open* (availability over security). A server deployment flips that to
+   fail-closed, runs the daemon as a service, and centralizes the policy plane —
+   wiring, not a rewrite.
+
+The through-line: **policy + resources + classifier adapt it to your
+_environment_ (config/data); a new adapter adapts it to a new _agent_ (small
+code, same core).** Everything left of the adapter is already reusable — that is
+the "agent-agnostic PDP" claim, and it holds because the PDP never sees the
+surface.
 
 ## Why it's different from a blacklist
 
@@ -34,6 +93,10 @@ decision : ALLOW       # rm -rf ./build in a local dev session → routine
 
 And it is **session-aware** — two safe steps can compose into a violation:
 
+<p align="center">
+  <img src="docs/dfd-contextual-authz.svg" width="820" alt="Data-flow: private read composing with a public write into a violation">
+</p>
+
 ```
 $ python -m engine.cli replay --policy policies/baseline.yaml --session examples/session-exfil.yaml
 [ 1] ALLOW  postgres.select        (read confidential customer table)
@@ -41,6 +104,27 @@ $ python -m engine.cli replay --policy policies/baseline.yaml --session examples
 [ 3] DENY   slack.post_message     ← private data → public sink: data-flow violation
 session verdict: DENY
 ```
+
+## How it works (low level)
+
+A single tool call, end to end — through the hook, the resolver, the PDP
+pipeline, into a Policy Decision Record, and back out as ALLOW / ASK / DENY. The
+right-hand column is the **policy plane**: where a policy is generated, kept, and
+loaded, plus the `report --against` tuning loop.
+
+<p align="center">
+  <img src="docs/workflow-lowlevel-preview.svg" width="900" alt="Low-level workflow from command to decision, including the policy plane">
+</p>
+
+## In practice
+
+Where each piece lives on disk (repo vs. gitignored runtime), a Claude Code
+terminal showing all three outcomes in one session, and the 5-step flow tying
+them together:
+
+<p align="center">
+  <img src="docs/workflow-inpractice-preview.svg" width="900" alt="Folder layout, Claude Code terminal, and the enforcement flow">
+</p>
 
 ## Enforce it on your own machine (MVP)
 
@@ -67,63 +151,8 @@ policy change blind ([`references/decision-records.md`](references/decision-reco
 | DENY | `"deny"` — blocked, reason shown |
 
 The hard part isn't blocking `rm -rf /`; it's staying silent on `npm test`,
-`git commit`, `Edit src/*.ts` and `rm -rf ./build`. See
-[`hook/README.md`](hook/README.md).
-
-## Quickstart
-
-```bash
-pip install -r requirements.txt          # just PyYAML
-python tests/test_engine.py              # run the suite (or: python -m pytest -q)
-
-python -m engine.cli decide  --policy policies/baseline.yaml --request examples/request-prod-delete.yaml
-python -m engine.cli decide  --json --policy policies/baseline.yaml --request examples/request-prod-delete.yaml
-python -m engine.cli replay  --policy policies/baseline.yaml --session examples/session-exfil.yaml
-python -m engine.validate    --policy policies/baseline.yaml
-
-# generate a least-privilege policy from an agent spec
-python -m engine.generate --spec examples/spec-pr-review-agent.yaml
-
-# web app (policy generator + decision playground + session replay)
-python -m webapp.server --port 8787   # then open http://127.0.0.1:8787
-```
-
-`--strict` makes `decide`/`replay` exit nonzero on ESCALATE (1) / DENY (2), for
-use in Claude Code hooks, MCP gateways, or CI.
-
-## Layout
-
-```
-SKILL.md                 Claude Skill entry point + workflows
-engine/                  the policy engine (PDP)
-  model.py               request / policy / decision data model + ordered domains
-  classifier.py          maps platform ops (delete_rds, rm -rf, DROP DATABASE) → semantic categories
-  session.py             folds session history into session.* facts (kill chain, data high-water marks)
-  evaluate.py            fact namespace, rule matching DSL, data-flow analysis, risk scoring
-  validate.py            policy linter
-  generate.py            least-privilege policy generation from an agent spec
-  trust.py               trust boundary: enforcement vs analysis, attestation
-  store.py               PDP-owned append-only session state
-  pdr.py                 Policy Decision Records: reproducible + explainable + replayable
-  cli.py                 decide / explain / replay
-hook/                    Claude Code PreToolUse enforcement point (PEP)
-  resolver.py            raw tool call -> resolved resource/environment/exposure
-  claude_code.py         the hook entry: thin Unix-socket client, in-process fallback
-  pdp.py                 warm, surface-neutral PDP runtime (shared by daemon + fallback)
-  daemon.py              long-lived PDP over a Unix socket (~2x faster; optional)
-  install.py             merge into ~/.claude/settings.json
-  report.py              audit summary + noise rate + --against (replay corpus vs a candidate policy)
-webapp/                  local web app + JSON API: policy generator (form or spec
-                         YAML), decision playground, what-if matrix (actions ×
-                         environments grid), session replay, rule coverage over a
-                         trace corpus, and semantic policy diff
-policies/baseline.yaml   conservative starter policy (cross-platform invariants)
-policies/local-dev.yaml  zero-noise policy the hook runs by default
-references/              reasoning model, policy language, threat model, enforcement points, inputs
-schema/                  JSON schemas for request and policy
-examples/                sample requests + a session trace
-tests/                   behaviour tests
-```
+`git commit`, `Edit src/*.ts` and `rm -rf ./build`. Optionally run a persistent
+PDP daemon (`python -m hook.daemon`, ~2× faster). See [`hook/README.md`](hook/README.md).
 
 ## Trust boundary
 
@@ -145,6 +174,30 @@ request as written, for offline exploration only. See
 [`references/trust-model.md`](references/trust-model.md) — the three bypasses it
 closes are regression-tested in `tests/test_trust.py`.
 
+## Quickstart
+
+```bash
+pip install -r requirements.txt          # just PyYAML
+python tests/test_engine.py              # run the suite (or: python -m pytest -q)
+
+python -m engine.cli decide  --policy policies/baseline.yaml --request examples/request-prod-delete.yaml
+python -m engine.cli decide  --json --policy policies/baseline.yaml --request examples/request-prod-delete.yaml
+python -m engine.cli replay  --policy policies/baseline.yaml --session examples/session-exfil.yaml
+python -m engine.validate    --policy policies/baseline.yaml
+
+# generate a least-privilege policy from an agent spec
+python -m engine.generate --spec examples/spec-pr-review-agent.yaml
+
+# web app (policy generator + decision playground + session replay)
+python -m webapp.server --port 8787   # then open http://127.0.0.1:8787
+
+# try the whole thing without touching your machine (Docker sandbox)
+python demo/steps.py                  # scripted, model-free walkthrough — see demo/
+```
+
+`--strict` makes `decide`/`replay` exit nonzero on ESCALATE (1) / DENY (2), for
+use in Claude Code hooks, MCP gateways, or CI.
+
 ## The 5-level reasoning model
 
 Identity → Capability → Resource → Data → Session history. See
@@ -156,42 +209,6 @@ Drop this directory into your skills path. Workflows: `/check-permission`,
 `/analyze-agent`, `/analyze-session`, `/generate-policy`, `/threat-model-agent`,
 `/review-architecture`. See [`SKILL.md`](SKILL.md).
 
-## Adaptability
-
-The decision layer never sees the model or the agent product — it only sees
-resolved tool calls — so adapting it to your setup goes from config to a small
-amount of code, cheapest first:
-
-1. **Config only — adapt it to your environment.** Teach the resolver your real
-   resources in `~/.agent-authz/resources.yaml`: which names are
-   production/restricted, your public sinks, your scratch dirs. This is how you
-   remove false prompts without touching Python. Point at your own policy with
-   `AGENT_AUTHZ_POLICY`, and arm with `--enforce` when ready.
-2. **Author the policy — adapt the rules.** Write an agent spec and let
-   `engine/generate.py` emit a least-privilege policy, or hand-edit
-   `policies/*.yaml`. Replay it over your real recorded traffic
-   (`python -m hook.report --against <policy>`) *before* arming. The rules are
-   the policy plane — entirely yours.
-3. **Extend the classifier — adapt to your platforms.** `engine/classifier.py`
-   maps operations to semantic categories. Add your platforms' verbs
-   (GCP, Salesforce, internal APIs) so one invariant ("no destructive in prod")
-   covers them without per-tool rules.
-4. **New enforcement surface — adapt to other agents.** The hook is Claude
-   Code-specific. To gate Cursor, Copilot, an MCP agent, or CI, write a thin
-   *adapter* that turns that surface's action into a request payload (what
-   `hook/resolver.py` does) and calls the PDP — `decide_once()` in-process or the
-   daemon socket. The engine, policy, and PDR contract stay identical; this is
-   the seam `PDPRuntime` was built for.
-5. **Change the failure posture — adapt for server-side.** The laptop build fails
-   *open* (availability over security). A server deployment flips that to
-   fail-closed, runs the daemon as a service, and centralizes the policy plane —
-   wiring, not a rewrite.
-
-The through-line: **policy + resources + classifier adapt it to your
-*environment* (config/data); a new adapter adapts it to a new *agent* (small
-code, same core).** Everything left of the adapter is already reusable — that is
-the "agent-agnostic PDP" claim, and it holds because the PDP never sees the
-surface.
 
 ## Roadmap
 

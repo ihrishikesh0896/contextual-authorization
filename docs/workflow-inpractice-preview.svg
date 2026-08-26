@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1130" height="740" viewBox="0 0 1130 740">
+<rect width="1130" height="740" fill="#ffffff"/>
+<defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#343a40"/></marker><marker id="ao" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#e8590c"/></marker></defs>
+<rect x="40" y="70" width="410" height="430" rx="10" fill="#f8f9fa" stroke="#1e1e1e" stroke-width="2"/>
+<text x="58" y="100" font-size="15" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="bold">📁  the repo  (git — what you push)</text>
+<text x="58" y="132" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">agent-authz/</text>
+<text x="58" y="152" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ engine/      PDP: model · classifier · evaluate</text>
+<text x="58" y="172" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">│               session · trust · store · pdr · cli</text>
+<text x="58" y="192" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ hook/        claude_code · pdp · daemon</text>
+<text x="58" y="212" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">│               resolver · install · report</text>
+<text x="58" y="232" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ policies/    local-dev.yaml · baseline.yaml</text>
+<text x="58" y="252" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ webapp/      server.py · index.html</text>
+<text x="58" y="272" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ demo/        steps.py · Dockerfile · tweaked-policy</text>
+<text x="58" y="292" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ references/  trust-model · policy-language · …</text>
+<text x="58" y="312" font-size="13" fill="#343a40" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">└─ schema/  examples/  tests/  docs/</text>
+<rect x="40" y="516" width="410" height="176" rx="10" fill="#fff4e6" stroke="#1e1e1e" stroke-width="2"/>
+<text x="58" y="546" font-size="13.5" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="bold">🗄  runtime  (~/.agent-authz — gitignored)</text>
+<text x="58" y="574" font-size="12.5" fill="#5f3dc4" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">~/.claude/settings.json   ← hook registered (PreToolUse)</text>
+<text x="58" y="594" font-size="12.5" fill="#5f3dc4" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">~/.agent-authz/</text>
+<text x="58" y="614" font-size="12.5" fill="#5f3dc4" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ sessions.jsonl   session state (kill chains)</text>
+<text x="58" y="634" font-size="12.5" fill="#5f3dc4" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">├─ audit.jsonl      Policy Decision Records</text>
+<text x="58" y="654" font-size="12.5" fill="#5f3dc4" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">└─ authz.sock       daemon socket</text>
+<rect x="490" y="70" width="600" height="330" rx="10" fill="#20242b" stroke="#20242b" stroke-width="2"/>
+<circle cx="512" cy="91" r="6" fill="#ff6b6b"/>
+<circle cx="534" cy="91" r="6" fill="#ffd43b"/>
+<circle cx="556" cy="91" r="6" fill="#51cf66"/>
+<text x="726.0" y="95" font-size="13" fill="#ced4da" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">claude — agent-authz</text>
+<text x="508" y="128" font-size="13.5" fill="#868e96" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">demo@sandbox  ~/agent-authz</text>
+<text x="508" y="150" font-size="13.5" fill="#ced4da" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">$ claude</text>
+<text x="508" y="172" font-size="13.5" fill="#74c0fc" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">› clean up the old prod backup bucket</text>
+<text x="508" y="216" font-size="13.5" fill="#ced4da" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">● Bash(aws s3 rb s3://payments-prod-backups --force)</text>
+<text x="508" y="238" font-size="13.5" fill="#ffa94d" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">  ⎿ agent-authz: ASK  risk 93/100</text>
+<text x="508" y="260" font-size="13.5" fill="#ffa94d" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">     Destructive action against a production resource</text>
+<text x="508" y="282" font-size="13.5" fill="#868e96" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">     ▸ Approve    ▸ Reject</text>
+<text x="508" y="326" font-size="13.5" fill="#51cf66" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">● Bash(rm -rf ./build)   ⎿ allowed — silent  ✓</text>
+<text x="508" y="348" font-size="13.5" fill="#ff6b6b" font-family="ui-monospace, Menlo, Consolas, monospace" text-anchor="start" font-weight="normal">● Bash(rm -rf /)         ⎿ DENY — filesystem root  ✗</text>
+<rect x="490" y="440" width="600" height="42" rx="9" fill="#a5d8ff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="506" y="465.0" font-size="12.5" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">① tool call → PreToolUse hook   (~/.claude/settings.json)</text>
+<rect x="490" y="490" width="600" height="42" rx="9" fill="#e9ecef" stroke="#1e1e1e" stroke-width="2"/>
+<text x="506" y="515.0" font-size="12.5" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">② hook/claude_code.py → daemon (hook/pdp.py) · else in-process</text>
+<rect x="490" y="540" width="600" height="42" rx="9" fill="#d0bfff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="506" y="565.0" font-size="12.5" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">③ resolver + engine: classify · session facts · match policies/local-dev.yaml</text>
+<rect x="490" y="590" width="600" height="42" rx="9" fill="#ffec99" stroke="#1e1e1e" stroke-width="2"/>
+<text x="506" y="615.0" font-size="12.5" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">④ Decision: ALLOW (silent) · ASK · DENY   → shown in the terminal</text>
+<rect x="490" y="640" width="600" height="42" rx="9" fill="#b2f2bb" stroke="#1e1e1e" stroke-width="2"/>
+<text x="506" y="665.0" font-size="12.5" fill="#1e1e1e" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">⑤ Policy Decision Record appended → ~/.agent-authz/audit.jsonl</text>
+<line x1="790.0" y1="482" x2="790.0" y2="490" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="790.0" y1="532" x2="790.0" y2="540" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="790.0" y1="582" x2="790.0" y2="590" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="790.0" y1="632" x2="790.0" y2="640" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="610" y1="400" x2="610" y2="440" stroke="#343a40" stroke-width="2" marker-end="url(#ah)"/>
+<text x="618" y="440" font-size="12" fill="#343a40" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">fires the hook</text>
+<polyline points="490,611 465,611 465,380 490,380" fill="none" stroke="#e8590c" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ao)"/>
+<text x="300" y="374" font-size="12" fill="#e8590c" font-family="Segoe UI, sans-serif" text-anchor="start" font-weight="normal">decision returned to the agent</text>
+</svg>
