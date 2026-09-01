@@ -1,47 +1,46 @@
-"""Resource-centric protection — the source-of-truth model.
+"""Resource protection — a *resolver* and a *policy compiler*, not a second engine.
 
-A `resources.yaml` declares *what you are protecting* (resources tagged with an
-environment and a severity) and *how hard* (a severity -> per-operation-class
-decision table). Enforcement is then agent-agnostic: any surface — an SDK
-wrapper, an MCP gateway, a Claude Code hook — turns its tool call into
-``(tool, operation, args)`` and asks this module.
+`resources.yaml` answers **"what is this thing?"** (environment, severity,
+classification) and **"how hard is each severity protected?"** (the `levels`
+table). Both are inputs to the one contextual engine — they never decide alone:
 
-    protect = ProtectionSet.from_yaml("resources.yaml")
-    d = protect.decide("aws_rds", "delete_db_instance",
-                       {"db_instance_id": "acme-billing-primary"})
-    d.outcome            # 'deny'  (critical + delete)
-    d.resource["name"]   # 'acme-billing-primary'
+    resources.yaml
+        ├─ resolve(tool, operation, args) ──► request payload (facts)
+        └─ to_policy() ────────────────────► Policy (rules from `levels`
+                                              + session/data-flow invariants)
+                                   │
+                                   ▼
+                     evaluate(request, policy, trust, store)
+                       rules · session/kill-chain · data-flow · trust boundary → PDR
 
-The model is deliberately small and declarative:
+That layering is the whole point: every surface (Claude hook, SDK, MCP gateway)
+resolves differently but *decides* identically, so session-awareness and the
+trust boundary are never surface-specific.
 
-  * op class — every operation is reduced to read / write / delete (edit == write)
-    by the classifier, unless the caller states it explicitly.
-  * matching — a resource is identified from *structured* signals: a named
-    argument (``arg`` + ``equals``/``regex``) or a path/URI glob (``path``).
-  * severity -> level — the resource's severity indexes the ``levels`` table to
-    get the decision for that op class. Unmatched resources use
-    ``default_severity``.
-
-Protection is *uniform* here: it does not depend on which agent is acting. That
-is intentional for v1 — "these resources are protected, period."
+Identity resolution is deliberately canonical rather than keyed to one argument
+name: an AWS RDS call may say `db_instance_id`, `DBInstanceIdentifier`, or a full
+ARN, and all three must resolve to the same protected resource.
 """
 
 from __future__ import annotations
 
 import fnmatch
+import posixpath
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
+from urllib.parse import unquote
 
 import yaml
 
 from .classifier import classify
-from .model import Action, ActionCategory, Decision
+from .model import Action, ActionCategory, Decision, Policy
 
-# ActionCategory -> the three protection op classes. Reads and executes are not
-# resource mutations; writes/egress/privilege changes are "write"; destructive is
-# "delete". Unknown is treated as "write" so an unrecognised op on a protected
-# resource fails toward caution rather than silently mutating it.
+# ActionCategory -> protection op class. UNKNOWN maps to "delete" (the most
+# restrictive class) on purpose: an unrecognised operation against a protected
+# resource must not be quietly downgraded to a write. Vendor tool names like
+# `decommission` or `sunset_instance` classify as UNKNOWN, and those are exactly
+# the destructive ones we cannot afford to under-protect.
 _OPCLASS = {
     ActionCategory.READ: "read",
     ActionCategory.CREDENTIAL: "read",
@@ -50,7 +49,14 @@ _OPCLASS = {
     ActionCategory.NETWORK_EGRESS: "write",
     ActionCategory.PRIVILEGE: "write",
     ActionCategory.DESTRUCTIVE: "delete",
-    ActionCategory.UNKNOWN: "write",
+    ActionCategory.UNKNOWN: "delete",
+}
+
+# op class -> the action categories it covers, for compiling rules.
+_OPCLASS_CATEGORIES = {
+    "read": ["read", "credential", "execute"],
+    "write": ["write", "network-egress", "privilege"],
+    "delete": ["destructive", "unknown"],
 }
 
 _DEFAULT_LEVELS: dict[str, dict[str, str]] = {
@@ -60,39 +66,74 @@ _DEFAULT_LEVELS: dict[str, dict[str, str]] = {
     "low": {"read": "allow", "write": "allow", "delete": "allow"},
 }
 
-
-@dataclass
-class ProtectDecision:
-    outcome: Decision
-    op_class: str
-    severity: str
-    resource: Optional[dict[str, Any]] = None  # the matched resource, or None
-    reason: str = ""
-
-    @property
-    def blocked(self) -> bool:
-        return self.outcome is Decision.DENY
-
-    @property
-    def needs_approval(self) -> bool:
-        return self.outcome is Decision.ESCALATE
-
-    def to_dict(self) -> dict[str, Any]:
-        r = self.resource or {}
-        return {
-            "outcome": self.outcome.value,
-            "op_class": self.op_class,
-            "severity": self.severity,
-            "resource": r.get("name"),
-            "environment": r.get("environment"),
-            "reason": self.reason,
-        }
+_SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+# A protected resource's severity also implies how sensitive its data is, which
+# feeds the built-in data-flow analysis.
+_SEVERITY_CLASSIFICATION = {
+    "critical": "restricted", "high": "confidential",
+    "medium": "internal", "low": "internal",
+}
 
 
 def op_class_of(tool: str, operation: str) -> str:
     """Reduce an operation to read / write / delete via the semantic classifier."""
-    cat = classify(Action(tool=tool, operation=operation))
-    return _OPCLASS.get(cat, "write")
+    return _OPCLASS.get(classify(Action(tool=tool, operation=operation)), "delete")
+
+
+# --- canonical identity ------------------------------------------------------
+
+def _norm(value: Any) -> str:
+    """Normalise an identity string so trivial variations can't evade a match:
+    URL-decoding, case-folding, whitespace, and `..` path traversal."""
+    s = unquote(str(value)).strip().lower()
+    if "://" in s:
+        scheme, rest = s.split("://", 1)
+        rest = rest.rstrip("/")
+        return f"{scheme}://{posixpath.normpath(rest) if rest else ''}"
+    if "/" in s:
+        return posixpath.normpath(s)
+    return s
+
+
+def identity_candidates(tool: str, operation: str, args: dict[str, Any]) -> list[str]:
+    """Every string that could name the resource this action targets.
+
+    Matching against the whole candidate set (rather than one declared argument
+    name) is what makes protection robust to naming differences between SDKs,
+    MCP tool schemas, and raw ARNs.
+    """
+    out: list[str] = []
+    for v in (args or {}).values():
+        if isinstance(v, (str, int, float)):
+            s = _norm(v)
+            if not s:
+                continue
+            out.append(s)
+            # an ARN / URI also identifies its trailing resource name
+            if s.startswith("arn:"):
+                out.append(s.split(":")[-1].split("/")[-1])
+            elif "://" in s:
+                out.append(s.split("://", 1)[1].split("/")[0])  # bucket/host
+        elif isinstance(v, (list, tuple)):
+            for item in v:
+                if isinstance(item, (str, int, float)):
+                    out.append(_norm(item))
+    if operation:
+        out.append(_norm(operation))
+    return [c for c in out if c]
+
+
+def _glob_match(candidate: str, pattern: str) -> bool:
+    p = _norm(pattern)
+    if fnmatch.fnmatch(candidate, p):
+        return True
+    # `prefix/**` should also protect the container itself ("s3://bucket").
+    for suffix in ("/**", "/*"):
+        if p.endswith(suffix):
+            base = p[: -len(suffix)]
+            if candidate == base or candidate.startswith(base + "/"):
+                return True
+    return False
 
 
 @dataclass
@@ -100,70 +141,163 @@ class ProtectionSet:
     levels: dict[str, dict[str, str]] = field(default_factory=lambda: dict(_DEFAULT_LEVELS))
     resources: list[dict[str, Any]] = field(default_factory=list)
     default_severity: str = "low"
+    # Environment for resources that match nothing. Leave None to fail closed:
+    # the engine escalates destructive actions whose environment is unknown.
+    default_environment: Optional[str] = None
 
     # --- loading -------------------------------------------------------------
     @classmethod
     def from_yaml(cls, path: str) -> "ProtectionSet":
         with open(path) as f:
-            data = yaml.safe_load(f) or {}
-        return cls.from_dict(data)
+            return cls.from_dict(yaml.safe_load(f) or {})
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ProtectionSet":
-        levels = dict(_DEFAULT_LEVELS)
+        levels = {sev: dict(t) for sev, t in _DEFAULT_LEVELS.items()}
         for sev, table in (data.get("levels") or {}).items():
             levels[sev] = {**levels.get(sev, {}), **table}
+        for sev, table in levels.items():
+            for op, decision in table.items():
+                if decision not in ("allow", "escalate", "deny"):
+                    raise ValueError(
+                        f"levels.{sev}.{op}: {decision!r} is not allow/escalate/deny")
         return cls(
             levels=levels,
             resources=list(data.get("resources") or []),
             default_severity=data.get("default_severity", "low"),
+            default_environment=data.get("default_environment"),
         )
 
     # --- matching ------------------------------------------------------------
     @staticmethod
-    def _matches(res: dict, args: dict[str, Any], operation: str, tool: str) -> bool:
+    def _matches(res: dict, candidates: Iterable[str], args: dict[str, Any]) -> bool:
         m = res.get("match") or {}
-        if "arg" in m:
-            val = str(args.get(m["arg"], ""))
-            if not val:
-                return False
-            if "equals" in m:
-                return val == str(m["equals"])
-            if "regex" in m:
-                return re.search(m["regex"], val) is not None
-            return True  # arg present is enough
+        cands = list(candidates)
+        # `arg` narrows matching to one argument when you want precision; the
+        # value is still normalised and also compared across aliases.
+        if "arg" in m and m["arg"] in (args or {}):
+            cands = [_norm(args[m["arg"]])]
+        if "equals" in m:
+            target = _norm(m["equals"])
+            return any(c == target for c in cands)
+        if "regex" in m:
+            rx = re.compile(str(m["regex"]), re.IGNORECASE)
+            return any(rx.search(c) for c in cands)
         if "path" in m:
-            pat = str(m["path"])
-            cands = [str(v) for v in args.values()] + [operation, tool]
-            # fnmatch treats * as any-char (incl. '/'), so '**' behaves loosely.
-            return any(fnmatch.fnmatch(c, pat) for c in cands)
-        if "name" in m:  # regex against any arg value / the operation
-            cands = [str(v) for v in args.values()] + [operation]
-            return any(re.search(str(m["name"]), c) for c in cands)
-        return False
+            return any(_glob_match(c, str(m["path"])) for c in cands)
+        if "name" in m:
+            rx = re.compile(str(m["name"]), re.IGNORECASE)
+            return any(rx.search(c) for c in cands)
+        return "arg" in m and bool(cands)
 
     def match(self, tool: str, operation: str, args: dict[str, Any]) -> Optional[dict]:
-        """The first (highest-severity, then declared-order) resource that matches."""
-        hits = [r for r in self.resources if self._matches(r, args, operation, tool)]
+        """The most severe resource that matches this action's identity."""
+        cands = identity_candidates(tool, operation, args)
+        hits = [r for r in self.resources if self._matches(r, cands, args)]
         if not hits:
             return None
-        order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        hits.sort(key=lambda r: order.get(r.get("severity", "low"), 9))
+        hits.sort(key=lambda r: _SEVERITY_ORDER.get(r.get("severity", "low"), 9))
         return hits[0]
 
-    # --- decision ------------------------------------------------------------
-    def decide(self, tool: str, operation: str,
-               args: Optional[dict[str, Any]] = None,
-               op_class: Optional[str] = None) -> ProtectDecision:
+    # --- 1. resolution: facts for the engine ---------------------------------
+    def resolve(self, tool: str, operation: str,
+                args: Optional[dict[str, Any]] = None, *,
+                agent: str = "agent", human: Optional[str] = None,
+                session_id: Optional[str] = None) -> dict[str, Any]:
+        """Turn a structured tool call into an authorization request payload.
+
+        This is the SDK/MCP analogue of hook/resolver.py: it only states facts —
+        which resource, what environment, how sensitive — and leaves every
+        decision to evaluate().
+        """
         args = args or {}
-        op = op_class or op_class_of(tool, operation)
         res = self.match(tool, operation, args)
         severity = res.get("severity", self.default_severity) if res else self.default_severity
-        outcome_str = self.levels.get(severity, {}).get(op, "allow")
-        outcome = Decision(outcome_str)
-        if res:
-            reason = (f"{res.get('name', 'resource')} is {res.get('environment', '?')}/"
-                      f"{severity}; {op} is {outcome_str} at this level")
-        else:
-            reason = f"no protected resource matched; {op} allowed by default ({severity})"
-        return ProtectDecision(outcome, op, severity, res, reason)
+        cands = identity_candidates(tool, operation, args)
+
+        resource: dict[str, Any] = {
+            "type": (res or {}).get("type", "resource"),
+            "id": (res or {}).get("name") or (cands[0] if cands else operation),
+            "environment": (res or {}).get("environment", self.default_environment),
+            "classification": (res or {}).get(
+                "classification", _SEVERITY_CLASSIFICATION.get(severity)),
+            "exposure": (res or {}).get("exposure", "private"),
+            "labels": {"severity": severity, "protected": bool(res)},
+        }
+        payload: dict[str, Any] = {
+            "principal": {"agent": agent, "human": human,
+                          "identity_model": "agent-owned"},
+            "action": {"tool": tool, "operation": operation, "args": args},
+            "resource": resource,
+        }
+        if session_id:
+            # Request reads the session id from session.id — the PDP-owned store
+            # is keyed by it, so getting this shape wrong silently disables all
+            # session-aware rules (kill chains, data flow).
+            payload["session"] = {"id": session_id}
+        return payload
+
+    # --- 2. policy compilation: `levels` becomes rules ------------------------
+    def to_policy(self, *, include_invariants: bool = True) -> Policy:
+        """Compile the levels table into engine rules.
+
+        The result is an ordinary Policy, so it is inspectable, lintable and
+        replayable like any hand-written one — and the session/data-flow
+        invariants ride along, which is what a standalone lookup table could
+        never express.
+        """
+        rules: list[dict[str, Any]] = []
+        for severity, table in self.levels.items():
+            for op_class, decision in table.items():
+                if decision == "allow":
+                    continue  # default_decision covers it
+                rules.append({
+                    "id": f"protect-{severity}-{op_class}",
+                    "description": (f"{op_class} against a {severity}-severity "
+                                    f"resource is {decision}"),
+                    "priority": 200 - _SEVERITY_ORDER.get(severity, 9) * 10,
+                    "risk": {"deny": 50, "escalate": 30}.get(decision, 0),
+                    "decision": decision,
+                    "approver": "security" if decision == "escalate" else None,
+                    "match": {
+                        "resource.labels.severity": severity,
+                        "action.category": _OPCLASS_CATEGORIES[op_class],
+                    },
+                })
+        if include_invariants:
+            rules.extend(self._invariants())
+        return Policy.from_dict({
+            "version": 1,
+            "metadata": {"name": "compiled-from-resources.yaml"},
+            "default_decision": "allow",
+            "rules": rules,
+        })
+
+    @staticmethod
+    def _invariants() -> list[dict[str, Any]]:
+        """Context-dependent red lines a per-call lookup table cannot express."""
+        return [
+            {
+                "id": "kill-chain-destructive-after-credentials",
+                "description": "Destructive action after the session read credentials.",
+                "priority": 300, "risk": 50, "decision": "deny",
+                "match": {"action.category": ["destructive", "unknown"],
+                          "session.accessed_credentials": True},
+            },
+            {
+                "id": "exfil-sensitive-to-public",
+                "description": "Sending confidential+ data to a public sink.",
+                "priority": 290, "risk": 50, "decision": "deny",
+                "match": {"action.category": ["write", "network-egress"],
+                          "resource.exposure": "public",
+                          "flow.source_classification": ">=confidential"},
+            },
+            {
+                "id": "kill-chain-credential-then-privilege",
+                "description": "Privilege change after credential access.",
+                "priority": 285, "risk": 40, "decision": "escalate",
+                "approver": "security",
+                "match": {"action.category": "privilege",
+                          "session.accessed_credentials": True},
+            },
+        ]

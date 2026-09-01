@@ -41,11 +41,21 @@ server command it proxies.
 
 ## What it does to each message
 
-- **`tools/call`** → decided by `ProtectionSet`. ALLOW/ESCALATE(allowed) → forwarded
-  to the real server. DENY/ESCALATE(blocked) → answered by the gateway with an
-  `isError` result; the server never sees it.
-- **everything else** (`initialize`, `tools/list`, resources, prompts, …) →
-  forwarded untouched.
+- **`tools/call`**, **`resources/read`**, **`prompts/get`** → authorized before
+  forwarding. ALLOW (or an approved ESCALATE) → forwarded to the real server.
+  DENY/blocked ESCALATE → answered by the gateway with an `isError` result; the
+  server never sees it. `resources/read` is inspected because an MCP *resource*
+  can return file or database contents — waving it through would leave a read and
+  exfiltration path unguarded.
+- **everything else** (`initialize`, `tools/list`, …) → forwarded untouched.
+
+Decisions run through the full engine (`evaluate()` with PDP-owned session state),
+so the gateway inherits kill-chain detection, data-flow analysis and Policy
+Decision Records — a session that reads a credential and then destroys something
+is caught here exactly as it is in the Claude Code hook.
+
+**Fail-closed:** if the gateway's own decision logic errors, the call is blocked
+rather than forwarded.
 
 ## Why this matters
 

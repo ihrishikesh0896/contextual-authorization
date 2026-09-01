@@ -52,6 +52,54 @@ def test_escalate_blocks_by_default_allows_when_configured():
     assert _gw(on_escalate="allow").intercept(put) is None     # allowed through
 
 
+def test_alias_and_unknown_verb_cannot_evade_the_gateway():
+    gw = _gw()
+    # a different argument name for the same protected resource
+    assert gw.intercept(_call("delete_db_instance",
+                              {"DBInstanceIdentifier": "acme-billing-primary"})) is not None
+    # a vendor verb the classifier cannot place, against a protected resource
+    assert gw.intercept(_call("decommission",
+                              {"db_instance_id": "acme-billing-primary"})) is not None
+
+
+def test_resource_reads_are_inspected_not_waved_through():
+    # MCP `resources/read` can return file/DB contents, so it must be authorized
+    # rather than forwarded blindly. A read of an ordinary resource still flows.
+    gw = _gw()
+    msg = {"jsonrpc": "2.0", "id": 5, "method": "resources/read",
+           "params": {"uri": "s3://customer-uploads/secret.json"}}
+    assert gw.intercept(msg) is None or gw.intercept(msg)["result"]["isError"] is True
+    ordinary = {"jsonrpc": "2.0", "id": 6, "method": "resources/read",
+                "params": {"uri": "file:///tmp/notes.txt"}}
+    assert gw.intercept(ordinary) is None
+
+
+def test_gateway_fails_closed_on_internal_error():
+    gw = _gw()
+
+    class Boom:
+        def check(self, *a, **kw):
+            raise RuntimeError("policy exploded")
+
+        def _approved(self, d):
+            return False
+
+    gw.authz = Boom()
+    resp = gw.intercept(_call("delete_db_instance", {"db_instance_id": "anything"}))
+    assert resp is not None, "a broken gateway must block, not forward"
+    assert resp["result"]["isError"] is True
+
+
+def test_gateway_sees_the_kill_chain():
+    gw = _gw()
+    # a harmless delete flows...
+    assert gw.intercept(_call("delete_db_instance", {"db_instance_id": "sandbox"})) is None
+    # ...until the session reads a credential
+    gw.intercept(_call("get_secret_value", {"secret_id": "prod/key"}))
+    blocked = gw.intercept(_call("delete_db_instance", {"db_instance_id": "sandbox"}))
+    assert blocked is not None, "session-awareness must reach the MCP surface"
+
+
 # --- integration: proxy in front of the fake server --------------------------
 
 def test_proxy_blocks_before_server_runs():

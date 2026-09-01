@@ -60,8 +60,7 @@ def dispatch(tool_call: dict) -> None:
         # ONE line of protection, agent-agnostic:
         authz.enforce(tool="aws", operation=op, args=args)
     except Denied as e:
-        d = e.decision
-        print(f"  {R}✗ BLOCKED{RST}  {d.reason}")
+        print(f"  {R}✗ BLOCKED{RST}  {e.reason}")
         return
     result = TOOLS[op](**args)
     print(f"  {G}✓ ran{RST}     {result}")

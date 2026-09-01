@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from engine.model import Decision  # noqa: E402
 from engine.protect import ProtectionSet  # noqa: E402
+from sdk import Authorizer  # noqa: E402
 from engine.sync import (  # noqa: E402
     SyncMapping,
     build_resources,
@@ -47,20 +48,28 @@ def test_severity_mapping():
     assert m.severity_for("production", {"DataClass": "PII"}) == "critical"
 
 
+def _authz(doc):
+    """Generated doc -> the same unified decision path every surface uses."""
+    d = tempfile.mkdtemp()
+    return Authorizer(protection=ProtectionSet.from_dict(doc),
+                      sessions_path=os.path.join(d, "s.jsonl"))
+
+
 def test_generated_doc_drives_protection():
     doc = build_resources(from_aws_tagging(AWS), MAPPING)
-    ps = ProtectionSet.from_dict(doc)
+    doc["default_environment"] = "local"   # keep unmatched dev work quiet
+    a = _authz(doc)
     # prod + PII -> critical -> delete denied, read allowed
-    assert ps.decide("aws", "delete_db_instance",
-                     {"db_instance_id": "acme-billing-primary"}).outcome is Decision.DENY
-    assert ps.decide("aws", "describe_db_instances",
-                     {"db_instance_id": "acme-billing-primary"}).outcome is Decision.ALLOW
+    assert a.check("aws", "delete_db_instance",
+                   {"db_instance_id": "acme-billing-primary"}).decision is Decision.DENY
+    assert a.check("aws", "describe_db_instances",
+                   {"db_instance_id": "acme-billing-primary"}).decision is Decision.ALLOW
     # dev sandbox -> low -> delete allowed
-    assert ps.decide("aws", "delete_db_instance",
-                     {"db_instance_id": "acme-sandbox"}).outcome is Decision.ALLOW
+    assert a.check("aws", "delete_db_instance",
+                   {"db_instance_id": "acme-sandbox"}).decision is Decision.ALLOW
     # untagged -> fail-closed high -> delete denied
-    assert ps.decide("aws", "delete_db_instance",
-                     {"db_instance_id": "untagged-bucket"}).outcome is Decision.DENY
+    assert a.check("aws", "delete_db_instance",
+                   {"db_instance_id": "untagged-bucket"}).decision is Decision.DENY
 
 
 def test_suggest_mode_from_audit():
@@ -77,10 +86,9 @@ def test_suggest_mode_from_audit():
     ids = {r["name"] for r in recs}
     assert ids == {"payments-prod-db", "scratch-1"}          # de-duplicated
     doc = build_resources(recs, SyncMapping())
-    ps = ProtectionSet.from_dict(doc)
     # the prod db observed in traffic is now protected in the draft
-    assert ps.decide("aws", "delete_db_instance",
-                     {"db_instance_id": "payments-prod-db"}).outcome is Decision.DENY
+    assert _authz(doc).check("aws", "delete_db_instance",
+                             {"db_instance_id": "payments-prod-db"}).decision is Decision.DENY
 
 
 if __name__ == "__main__":

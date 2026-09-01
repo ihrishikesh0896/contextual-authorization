@@ -14,6 +14,11 @@ levels:
 # set to 'high' for a fail-closed posture where unknowns are guarded.
 default_severity: low
 
+# Environment assumed for unmatched resources. Remove this line to fail closed:
+# the engine escalates destructive actions whose environment it cannot establish,
+# rather than assuming they are safe.
+default_environment: local
+
 resources:
   # matched by a structured argument (arg + equals/regex)
   - name: acme-billing-primary

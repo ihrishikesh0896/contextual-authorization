@@ -58,7 +58,11 @@ def run(downstream_cmd: list[str], gateway: Gateway,
             except json.JSONDecodeError:
                 proc.stdin.write(line + "\n"); proc.stdin.flush()
                 continue
-            blocked = gateway.intercept(msg)
+            try:
+                blocked = gateway.intercept(msg)
+            except Exception as e:  # fail closed — never forward on our own bug
+                blocked = gateway._error(msg.get("id"), str(msg.get("method")),
+                                         f"gateway error: {type(e).__name__}: {e}")
             if blocked is not None:
                 stdout.write(json.dumps(blocked) + "\n"); stdout.flush()
             else:
