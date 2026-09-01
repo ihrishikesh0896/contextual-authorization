@@ -1,0 +1,42 @@
+# Resource-centric protection — the source of truth.
+#
+# Tag what you're protecting (environment + severity); the `levels` table says
+# how hard each severity is protected, per operation class (read/write/delete).
+# Enforcement is agent-agnostic: the SDK, an MCP gateway, or a hook all ask this.
+
+levels:
+  critical: { read: allow, write: deny,     delete: deny }
+  high:     { read: allow, write: escalate, delete: deny }
+  medium:   { read: allow, write: escalate, delete: escalate }
+  low:      { read: allow, write: allow,    delete: allow }
+
+# Resources that match nothing get this severity. 'low' is dev-friendly;
+# set to 'high' for a fail-closed posture where unknowns are guarded.
+default_severity: low
+
+resources:
+  # matched by a structured argument (arg + equals/regex)
+  - name: acme-billing-primary
+    environment: production
+    severity: critical
+    description: Primary customer billing database
+    match: { arg: db_instance_id, equals: acme-billing-primary }
+
+  - name: prod-rds-fleet
+    environment: production
+    severity: high
+    description: Any production RDS instance (by naming convention)
+    match: { arg: db_instance_id, regex: "-prod$|^prod-" }
+
+  # matched by a path / URI glob
+  - name: customer-uploads
+    environment: production
+    severity: high
+    description: Customer document store
+    match: { path: "s3://customer-uploads/**" }
+
+  - name: scratch-space
+    environment: dev
+    severity: low
+    description: Disposable scratch area
+    match: { path: "/data/scratch/**" }
