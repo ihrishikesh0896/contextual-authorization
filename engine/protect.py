@@ -278,6 +278,18 @@ class ProtectionSet:
         """Context-dependent red lines a per-call lookup table cannot express."""
         return [
             {
+                # A gate the agent can rewrite is no gate. Reads are fine;
+                # mutations of the live control plane are refused.
+                "id": "self-protection-control-plane",
+                "description": "Modifying agent-authz's own configuration is not permitted.",
+                "priority": 350, "risk": 60, "decision": "deny",
+                "match": {
+                    "action.category": ["write", "destructive", "privilege",
+                                        "unknown"],
+                    "resource.id": "~\\.agent-authz|\\.claude/settings\\.json|resources\\.yaml",
+                },
+            },
+            {
                 "id": "kill-chain-destructive-after-credentials",
                 "description": "Destructive action after the session read credentials.",
                 "priority": 300, "risk": 50, "decision": "deny",

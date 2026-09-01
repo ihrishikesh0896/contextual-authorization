@@ -76,6 +76,7 @@ def build_pdr(
     policy_version: int,
     ts: Optional[float] = None,
     engine_version: str = ENGINE_VERSION,
+    config_fingerprint: Optional[str] = None,
 ) -> dict[str, Any]:
     """Assemble a Policy Decision Record from an engine decision.
 
@@ -130,7 +131,11 @@ def build_pdr(
             "facts": facts,
             "floors": _floors_from_reasons(decision.reasons),
         },
-        "versions": {"engine": engine_version, "policy": policy_version},
+        # `config` is a hash of the live control-plane files. Two decisions with
+        # different fingerprints were made under different configuration — which
+        # is how policy drift (or tampering) becomes visible after the fact.
+        "versions": {"engine": engine_version, "policy": policy_version,
+                     **({"config": config_fingerprint} if config_fingerprint else {})},
     }
 
 

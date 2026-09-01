@@ -121,6 +121,15 @@ _SHELL_EGRESS = re.compile(
     r"\b(curl\s+.*(-d|--data|-T|-F)|wget\s+--post|scp\s|rsync\s|nc\s|ncat\s)\b",
     re.IGNORECASE,
 )
+# A shell redirect or in-place edit *writes* — without this, `echo x > file` fell
+# through to EXECUTE, so write-scoped rules (including agent-authz's own
+# self-protection) could be bypassed simply by using a redirect instead of an
+# editor tool. `>=` and `2>&1` are excluded so comparisons and fd-dup aren't
+# mistaken for writes.
+_SHELL_WRITE = re.compile(
+    r"(>>?\s*[^\s&|=>]|\btee\b|\bsed\b[^|]*\s-i|\btruncate\b|\bdd\b[^|]*\bof=)",
+    re.IGNORECASE,
+)
 
 
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -170,6 +179,8 @@ def classify(action: Action) -> ActionCategory:
             return ActionCategory.CREDENTIAL
         if _SHELL_EGRESS.search(raw):
             return ActionCategory.NETWORK_EGRESS
+        if _SHELL_WRITE.search(raw):
+            return ActionCategory.WRITE
 
     # 2) keyword match on operation, then on tool.operation (structured API ops)
     for candidate in (op, combined):

@@ -38,6 +38,7 @@ from engine import (
     load_policy,
     load_request,
 )
+from engine.integrity import config_fingerprint  # noqa: E402
 from hook.claude_code import to_hook_output  # light: no engine import
 from hook.resolver import ResourceMap, resolve
 
@@ -64,6 +65,7 @@ def authorize(
     rmap: ResourceMap,
     dry_run: bool,
     audit_path: Optional[str],
+    fingerprint: Optional[str] = None,
 ) -> tuple:
     """The single decision path. Resolve → evaluate → record → PDR → hook output.
 
@@ -98,6 +100,7 @@ def authorize(
         enforcement_point=ENFORCEMENT_POINT,
         session_id=session_id,
         policy_version=policy.version,
+        config_fingerprint=fingerprint,
     )
     audit(pdr, audit_path)
 
@@ -130,6 +133,7 @@ def decide_once(
         rmap=rmap,
         dry_run=dry_run,
         audit_path=audit_path,
+        fingerprint=config_fingerprint([policy_path, resources_path]),
     )
 
 
@@ -161,8 +165,10 @@ class PDPRuntime:
         self._policy_mtime: Optional[float] = None
         self._rmap: Optional[ResourceMap] = None
         self._resources_mtime: Optional[float] = None
+        self._fingerprint = ""
         self._load_policy()
         self._load_rmap()
+        self._refresh_fingerprint()
 
     # --- hot-reload of the policy plane ---------------------------------------
     def _mtime(self, path: str) -> Optional[float]:
@@ -180,11 +186,17 @@ class PDPRuntime:
         self._rmap = ResourceMap(self.resources_path)
         self._resources_mtime = self._mtime(self.resources_path)
 
+    def _refresh_fingerprint(self) -> None:
+        self._fingerprint = config_fingerprint([self.policy_path, self.resources_path])
+
     def _maybe_reload(self) -> None:
+        changed = False
         if self._mtime(self.policy_path) != self._policy_mtime:
-            self._load_policy()
+            self._load_policy(); changed = True
         if self._mtime(self.resources_path) != self._resources_mtime:
-            self._load_rmap()
+            self._load_rmap(); changed = True
+        if changed:
+            self._refresh_fingerprint()
 
     # --- Claude Code surface adapter ------------------------------------------
     def authorize_claude_event(self, event: dict, dry_run: bool) -> tuple:
@@ -200,6 +212,7 @@ class PDPRuntime:
                 rmap=self._rmap,
                 dry_run=dry_run,
                 audit_path=self.audit_path,
+                fingerprint=self._fingerprint,
             )
 
     @property

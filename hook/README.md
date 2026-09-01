@@ -57,6 +57,47 @@ socket is created `0600` (owner-only) — it is a decision oracle, not for shari
 Decisions are identical whether they come from the daemon or the in-process
 fallback; `tests/test_daemon.py` pins that equivalence.
 
+## Is it actually working? (`hook.verify`)
+
+A gate that fails silently is worse than no gate, because you believe you are
+covered. This has happened here for real: a hook installed with an interpreter
+that lacked PyYAML crashed on every call, failed open by design, and nothing said
+so — enforcement was zero for days while the install looked perfect.
+
+```bash
+python -m hook.verify            # exit 0 = healthy, 1 = unhealthy (use it in cron)
+python -m hook.verify --record   # record the current control plane as trusted
+```
+
+It checks the chain the way an attacker's action travels it, rather than asking
+each piece if it feels fine:
+
+1. hook registered in `~/.claude/settings.json`, and armed?
+2. does the **exact recorded command** run, with that interpreter and its deps?
+3. does a canary `rm -rf /` really come back **DENY** through it?
+4. does the policy load; is the resource map present?
+5. has it been **failing open** recently (errors in the audit log)?
+6. has the control plane changed since the manifest was recorded?
+
+## Self-protection
+
+The agent runs as you, so the policy governing it is a file it could edit. Two
+defences:
+
+- **Prevention** — the `self-protection-control-plane` rule refuses any *mutation*
+  of `~/.agent-authz/*` or the hook entry in `~/.claude/settings.json` (writes,
+  deletes, shell redirects, `sed -i`). Reads stay allowed, because explaining the
+  policy is legitimate. If your active policy lives elsewhere, add its path to
+  that rule.
+- **Detection** — `--record` stores SHA-256 hashes of the control-plane files;
+  `verify` reports drift, and every decision record carries a short
+  `versions.config` fingerprint so a policy change between two decisions is
+  visible in the audit trail.
+
+**Honest limitation:** same-user integrity is tamper-*evident*, not
+tamper-*proof* — a determined process running as you could rewrite the manifest
+too. Real isolation needs a separate uid, a root-owned manifest, or a remote PDP.
+
 ## What it does
 
 | Engine decision | Claude Code behaviour |

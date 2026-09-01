@@ -23,6 +23,23 @@ metadata:
 default_decision: allow
 
 rules:
+  # ===== Self-protection: the gate may not be disarmed by the agent ==========
+  # A policy engine the agent can quietly rewrite is theatre. Reads are fine
+  # (explaining the policy is useful); any *mutation* of the live control plane
+  # — the policy, the resource map, the session/audit records, or the hook
+  # registration in settings.json — is refused. Nothing legitimate an agent does
+  # during ordinary work writes to these paths.
+  #
+  # If your active policy lives somewhere else, add its path to this pattern.
+  - id: self-protection-control-plane
+    description: Modifying agent-authz's own configuration is not permitted.
+    priority: 350
+    risk: 60
+    decision: deny
+    match:
+      action.category: [write, destructive, privilege, unknown]
+      resource.id: "~\\.agent-authz|\\.claude/settings\\.json"
+
   # ===== Red lines: never routine, on any machine ============================
 
   - id: destroy-system-paths
