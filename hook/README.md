@@ -161,6 +161,14 @@ call 2:  rm -rf ./build           → DENY  (destructive-after-credentials)
 The agent cannot edit this record — that is the whole point (see
 `../references/trust-model.md`).
 
+`session_id` is the caller's choice, though, and the caller is the agent — so
+high-value context (a credential read, a confidential+ read) also carries
+across a session reset for the same principal, for 30 minutes. Without this, a
+fresh session id would erase call 1 above for free and call 2 would go
+through: the resolver, not the policy, decided the outcome. Carryover is keyed
+by `(human, agent)` — set once by the enforcement point, never by a tool call
+— so it fades on its own and never crosses to a different OS user.
+
 ## Files and env vars
 
 | | default | override |

@@ -98,11 +98,20 @@ def sanitize(request: Request, trust: Trust, store=None) -> tuple[Request, list[
     #    honoured when attested (or in analysis mode).
     stored = store.history(request.session_id) if (store and request.session_id) else None
     if stored is not None:
-        safe.session_history = stored
+        # A brand-new session_id starts this list empty, which is exactly how
+        # a session reset used to shed an in-progress kill chain for free —
+        # the caller picks the session id. carryover() replays that
+        # principal's still-fresh high-value context (credential access,
+        # confidential+ reads) as synthetic leading entries, so kill-chain and
+        # data-flow rules see it regardless of session id.
+        carry = store.carryover(request.principal, parse_ts(request.timestamp)) \
+            if hasattr(store, "carryover") else []
+        safe.session_history = carry + stored
         ignored = len(request.session_history)
         notes.append(Reason(
             "trust.history_replaced",
             f"used PDP-recorded session history ({len(stored)} steps)"
+            + (f"; carried {len(carry)} step(s) of prior-session context" if carry else "")
             + (f"; ignored {ignored} self-declared step(s)" if ignored else ""),
         ))
     elif request.session_history and not trust.trusts(SESSION_HISTORY):

@@ -183,11 +183,36 @@ def test_kill_chain_across_calls():
     assert "destructive-after-credentials" in second.matched_rules
 
 
-def test_separate_sessions_do_not_contaminate():
+def test_kill_chain_survives_a_session_reset():
+    # The bypass this closes: resetting session_id used to shed an in-progress
+    # kill chain for free, because history lived per-session and the caller
+    # (the agent) picks the session id. Same principal, brand-new session —
+    # the carried context must still make the second call a kill chain.
     sessions = _tmp("sessions.jsonl")
-    _bash("cat .env", session="alpha", sessions=sessions)
-    other = _bash("rm -rf ./build", session="beta", sessions=sessions)
-    assert other.decision is Decision.ALLOW
+    first = _bash("cat ~/.aws/credentials", session="alpha", sessions=sessions)
+    assert first.decision is Decision.ESCALATE
+    reset = _bash("rm -rf ./build", session="beta", sessions=sessions)
+    assert reset.decision is Decision.DENY
+    assert "destructive-after-credentials" in reset.matched_rules
+
+
+def test_genuinely_different_principals_do_not_contaminate():
+    # The other half of the contract: carryover is keyed by principal, not
+    # global. A different OS user's session must not inherit this one's
+    # credential read just because they share a sessions.jsonl.
+    sessions = _tmp("sessions.jsonl")
+    original_user = os.environ.get("USER")
+    try:
+        os.environ["USER"] = "alice"
+        _bash("cat .env", session="alpha", sessions=sessions)
+        os.environ["USER"] = "bob"
+        other = _bash("rm -rf ./build", session="beta", sessions=sessions)
+        assert other.decision is Decision.ALLOW
+    finally:
+        if original_user is None:
+            os.environ.pop("USER", None)
+        else:
+            os.environ["USER"] = original_user
 
 
 # =============================================================================
