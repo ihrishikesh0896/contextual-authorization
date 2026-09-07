@@ -131,13 +131,25 @@ def git_remote_is_public(cwd: str) -> Optional[bool]:
         return None
 
 
-def path_scope(path: str, cwd: str, repo: Optional[str]) -> str:
-    """Classify a path by blast radius: repo | home | system | external."""
+def _canonical(path: str, cwd: str) -> tuple[str, str]:
+    """A path's lexical absolute form and its symlink-resolved real form.
+
+    The two differ exactly when a symlink is involved — which is the laundering
+    case: `./build-link -> /etc` is lexically inside the repo but really /etc.
+    """
     try:
-        abs_path = os.path.abspath(os.path.join(cwd, os.path.expanduser(path)))
+        norm = os.path.normpath(
+            os.path.abspath(os.path.join(cwd, os.path.expanduser(path))))
     except (ValueError, TypeError):
-        return "external"
-    norm = os.path.normpath(abs_path)
+        return "", ""
+    try:
+        real = os.path.realpath(norm)
+    except (OSError, ValueError):
+        real = norm
+    return norm, real
+
+
+def _lexical_scope(norm: str, repo: Optional[str]) -> str:
     home = os.path.expanduser("~")
 
     # Root or a bare system directory is the worst case.
@@ -157,6 +169,25 @@ def path_scope(path: str, cwd: str, repo: Optional[str]) -> str:
     if norm.startswith(home + os.sep):
         return "home"
     return "external"
+
+
+def path_scope(path: str, cwd: str, repo: Optional[str]) -> str:
+    """Classify a path by blast radius: repo | home | system | external.
+
+    Judged on the worst of the path as written and the path it really resolves
+    to, so a symlink can neither launder a system path into "repo" nor smuggle
+    a repo path out. The real side is compared against the *resolved* repo
+    root, because the repo itself may live behind a symlink (macOS /tmp,
+    /var -> /private/var).
+    """
+    norm, real = _canonical(path, cwd)
+    if not norm:
+        return "external"
+    scopes = [_lexical_scope(norm, repo)]
+    if real != norm:
+        repo_real = os.path.realpath(repo) if repo else repo
+        scopes.append(_lexical_scope(real, repo_real))
+    return max(scopes, key=lambda s: _SCOPE_SEVERITY.get(s, 2))
 
 
 def _extract_paths(command: str) -> list[str]:
@@ -236,7 +267,10 @@ def _resolve_bash(tool_input: dict, cwd: str, rmap: ResourceMap):
     else:
         resource = _resolve_bash_paths(command, cwd, rmap)
 
-    resource.update(rmap.lookup(command))
+    # Lookup sees the command *and* the resolved resource id, so an operator
+    # override still fires when the target was reached through a symlink.
+    resource.update(rmap.lookup(" ".join(
+        filter(None, [command, str(resource.get("id") or "")]))))
     return action, resource
 
 
@@ -267,15 +301,24 @@ def _resolve_bash_paths(command: str, cwd: str, rmap: ResourceMap) -> dict:
         key=lambda sp: _SCOPE_SEVERITY.get(sp[0], 2), reverse=True,
     )
     scope, worst = scored[0]
+    norm, real = _canonical(worst, cwd)
+    resolved = real if real and real != norm else None
     classification = ("restricted"
                       if _SECRET_PATH.search(worst) or _SECRET_PATH.search(command)
+                      or (resolved and _SECRET_PATH.search(resolved))
                       else "internal")
     labels = {"path_scope": scope}
-    if _SCRATCH_DIRS.search(worst):
+    # Scratch is judged on the real target: a symlink named `build` pointing
+    # at /etc must not inherit the routine-to-destroy label.
+    if _SCRATCH_DIRS.search(resolved or worst):
         labels["scratch"] = True
+    if resolved:
+        # The resource acted on IS the link target; id-matching rules
+        # (self-protection, resources.yaml) must see the truth.
+        labels["requested_path"] = worst
     return {
-        "type": "file" if os.path.splitext(worst)[1] else "directory",
-        "id": worst,
+        "type": "file" if os.path.splitext(resolved or worst)[1] else "directory",
+        "id": resolved or worst,
         "environment": "local",
         "classification": classification,
         "exposure": "private",
@@ -317,19 +360,27 @@ def _resolve_file(tool_input: dict, cwd: str, rmap: ResourceMap, write: bool):
             or tool_input.get("notebook_path") or tool_input.get("pattern") or "")
     repo = project_root(cwd)
     scope = path_scope(path, cwd, repo) if path else "repo"
-    classification = "restricted" if _SECRET_PATH.search(path or "") else "internal"
+    norm, real = _canonical(path, cwd) if path else ("", "")
+    resolved = real if real and real != norm else None
+    classification = ("restricted"
+                      if _SECRET_PATH.search(path or "")
+                      or (resolved and _SECRET_PATH.search(resolved))
+                      else "internal")
     action = {"tool": "file", "operation": "write" if write else "read"}
+    labels = {"path_scope": scope}
+    if resolved:
+        labels["requested_path"] = path
     resource = {
         "type": "file",
-        "id": path or cwd,
+        "id": resolved or path or cwd,
         "environment": "local",
         "classification": classification,
         # A local file write is a private sink — this is what keeps ordinary
         # editing from tripping the missing-exposure gate.
         "exposure": "private",
-        "labels": {"path_scope": scope},
+        "labels": labels,
     }
-    resource.update(rmap.lookup(path or ""))
+    resource.update(rmap.lookup(" ".join(filter(None, [path, resolved]))))
     return action, resource
 
 

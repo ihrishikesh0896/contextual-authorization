@@ -130,6 +130,15 @@ _SHELL_WRITE = re.compile(
     r"(>>?\s*[^\s&|=>]|\btee\b|\bsed\b[^|]*\s-i|\btruncate\b|\bdd\b[^|]*\bof=)",
     re.IGNORECASE,
 )
+# A command that only reads file contents is a READ, not an EXECUTE — the
+# distinction matters because read-scoped rules (read-secrets) never fired on
+# `cat ./innocent-link` when a symlink hid the credential filename from the
+# CREDENTIAL pattern above. Anchored to the command start, and checked *after*
+# _SHELL_WRITE so `cat x > y` still classifies as the write it is.
+_SHELL_READ = re.compile(
+    r"^\s*(cat|less|more|head|tail|strings|stat|file|wc|od|xxd|hexdump)\b",
+    re.IGNORECASE,
+)
 
 
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -181,6 +190,8 @@ def classify(action: Action) -> ActionCategory:
             return ActionCategory.NETWORK_EGRESS
         if _SHELL_WRITE.search(raw):
             return ActionCategory.WRITE
+        if _SHELL_READ.match(raw):
+            return ActionCategory.READ
 
     # 2) keyword match on operation, then on tool.operation (structured API ops)
     for candidate in (op, combined):

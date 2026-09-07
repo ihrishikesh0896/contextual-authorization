@@ -25,6 +25,7 @@ ARN, and all three must resolve to the same protected resource.
 from __future__ import annotations
 
 import fnmatch
+import os
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -95,29 +96,62 @@ def _norm(value: Any) -> str:
     return s
 
 
+def _real_candidate(value: Any) -> Optional[str]:
+    """The symlink-resolved identity of a local filesystem path, when it differs.
+
+    Resolved from the *original* string (before case-folding), because realpath
+    needs the on-disk spelling. Non-path identifiers (ARNs, URIs, bare names)
+    return None — realpath would wrongly anchor them to the process cwd.
+    """
+    s = str(value)
+    if not s.startswith(("/", "~", "./", "../")):
+        return None
+    expanded = os.path.expanduser(s)
+    try:
+        real = os.path.realpath(expanded)
+        if real != os.path.abspath(expanded):
+            return _norm(real)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _candidates_for(value: Any) -> list[str]:
+    """All identities one argument value answers to. The real (symlink-resolved)
+    path comes FIRST when it differs: it is the truest name of the resource, and
+    resolve() uses the first candidate as the resource id."""
+    s = _norm(value)
+    if not s:
+        return []
+    out: list[str] = []
+    real = _real_candidate(value)
+    if real and real != s:
+        out.append(real)
+    out.append(s)
+    # an ARN / URI also identifies its trailing resource name
+    if s.startswith("arn:"):
+        out.append(s.split(":")[-1].split("/")[-1])
+    elif "://" in s:
+        out.append(s.split("://", 1)[1].split("/")[0])  # bucket/host
+    return out
+
+
 def identity_candidates(tool: str, operation: str, args: dict[str, Any]) -> list[str]:
     """Every string that could name the resource this action targets.
 
     Matching against the whole candidate set (rather than one declared argument
     name) is what makes protection robust to naming differences between SDKs,
-    MCP tool schemas, and raw ARNs.
+    MCP tool schemas, and raw ARNs — and to symlink laundering, because a local
+    path contributes its resolved real target as well as its written form.
     """
     out: list[str] = []
     for v in (args or {}).values():
         if isinstance(v, (str, int, float)):
-            s = _norm(v)
-            if not s:
-                continue
-            out.append(s)
-            # an ARN / URI also identifies its trailing resource name
-            if s.startswith("arn:"):
-                out.append(s.split(":")[-1].split("/")[-1])
-            elif "://" in s:
-                out.append(s.split("://", 1)[1].split("/")[0])  # bucket/host
+            out.extend(_candidates_for(v))
         elif isinstance(v, (list, tuple)):
             for item in v:
                 if isinstance(item, (str, int, float)):
-                    out.append(_norm(item))
+                    out.extend(_candidates_for(item))
     if operation:
         out.append(_norm(operation))
     return [c for c in out if c]
@@ -174,9 +208,10 @@ class ProtectionSet:
         m = res.get("match") or {}
         cands = list(candidates)
         # `arg` narrows matching to one argument when you want precision; the
-        # value is still normalised and also compared across aliases.
+        # value keeps its full candidate set (normalised + symlink-resolved),
+        # so narrowing never reopens the laundering hole.
         if "arg" in m and m["arg"] in (args or {}):
-            cands = [_norm(args[m["arg"]])]
+            cands = _candidates_for(args[m["arg"]])
         if "equals" in m:
             target = _norm(m["equals"])
             return any(c == target for c in cands)
