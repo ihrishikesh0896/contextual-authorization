@@ -34,6 +34,8 @@ from typing import Any, Optional
 
 import yaml
 
+from engine.patterns import MAX_INPUT, compile_cached, validate_pattern
+
 # --- environment inference from identifier names ------------------------------
 # Deliberately conservative: only fire on clear word-boundary matches, so a repo
 # called "reproduction" is not read as production.
@@ -77,29 +79,46 @@ class ResourceMap:
 
     Always wins over inference — the whole point is that a human can correct the
     resolver once instead of being prompted forever.
+
+    Patterns are matched against agent-controlled text (the raw command), so a
+    backtracking-unsafe pattern is a ReDoS handle: it would hang the hook past
+    Claude Code's timeout and fail the gate open. Such patterns are quarantined
+    at load into ``self.rejected`` (surfaced by ``hook.verify``) instead of being
+    given the chance to hang a decision. A pattern that merely fails to compile
+    keeps the historical substring-match fallback — that path is linear and safe.
     """
 
     def __init__(self, path: Optional[str] = None):
         self.rules: list[dict[str, Any]] = []
+        self.rejected: list[tuple[str, str]] = []  # (pattern, why)
+        self._compiled: list[tuple[str, Optional[re.Pattern], dict[str, Any]]] = []
         if path and os.path.exists(os.path.expanduser(path)):
             with open(os.path.expanduser(path)) as f:
                 doc = yaml.safe_load(f) or {}
             self.rules = doc.get("resources", []) or []
+        for rule in self.rules:
+            pattern = rule.get("match")
+            if not pattern:
+                continue
+            pattern = str(pattern)
+            overrides = {k: v for k, v in rule.items() if k != "match"}
+            err = validate_pattern(pattern)
+            if err is None:
+                self._compiled.append((pattern, compile_cached(pattern, re.I), overrides))
+            elif err.startswith("invalid regex"):
+                self._compiled.append((pattern, None, overrides))  # substring fallback
+            else:
+                self.rejected.append((pattern, err))
 
     def lookup(self, text: str) -> dict[str, Any]:
         """Return attribute overrides for the first matching rule."""
         if not text:
             return {}
-        for rule in self.rules:
-            pattern = rule.get("match")
-            if not pattern:
-                continue
-            try:
-                hit = re.search(pattern, text, re.I)
-            except re.error:
-                hit = pattern.lower() in text.lower()
+        text = text[:MAX_INPUT]
+        for pattern, rx, overrides in self._compiled:
+            hit = rx.search(text) if rx else pattern.lower() in text.lower()
             if hit:
-                return {k: v for k, v in rule.items() if k != "match"}
+                return overrides
         return {}
 
 

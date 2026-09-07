@@ -182,7 +182,18 @@ def main(argv=None) -> int:
     except Exception as e:
         r.fail("policy failed to load", f"{type(e).__name__}: {e}")
     if os.path.exists(resources_path):
-        r.ok("resource map present", resources_path)
+        try:
+            from hook.resolver import ResourceMap
+            rmap = ResourceMap(resources_path)
+            if rmap.rejected:
+                for pattern, why in rmap.rejected:
+                    r.fail("resource pattern quarantined (rule is NOT enforced)",
+                           f"{pattern!r}: {why}")
+            else:
+                r.ok("resource map present",
+                     f"{resources_path} ({len(rmap.rules)} rules)")
+        except Exception as e:
+            r.fail("resource map failed to load", f"{type(e).__name__}: {e}")
     else:
         r.warn("no resource map", f"{resources_path} — environment is guessed from names")
 

@@ -32,6 +32,7 @@ from dataclasses import replace
 from typing import Any
 
 from .classifier import classify
+from .patterns import safe_search
 from .model import (
     CLASSIFICATION_ORDER,
     Action,
@@ -261,7 +262,9 @@ def _match_condition(field: str, condition: Any, value: Any) -> bool:
         if condition.startswith("~"):
             if value is None:
                 return False
-            return re.search(condition[1:], str(value)) is not None
+            # The value is agent-influenced; safe_search caps its length and
+            # refuses backtracking-unsafe patterns (validated at policy load).
+            return safe_search(condition[1:], str(value))
 
         m = _OP_RE.match(condition)
         if m:

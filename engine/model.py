@@ -246,10 +246,24 @@ class Rule:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Rule":
+        match = d.get("match", {}) or {}
+        # `~regex` conditions run against agent-influenced strings, so an
+        # unsafe pattern is rejected here — at load, facing the operator —
+        # never at decision time, where a hang would fail the gate open.
+        from .patterns import validate_pattern
+
+        for field_name, cond in match.items():
+            conds = cond if isinstance(cond, list) else [cond]
+            for c in conds:
+                if isinstance(c, str) and c.startswith("~"):
+                    err = validate_pattern(c[1:])
+                    if err:
+                        raise ValueError(
+                            f"rule {d.get('id')!r} match {field_name!r}: {err}")
         return cls(
             id=d["id"],
             decision=Decision(d["decision"]),
-            match=d.get("match", {}) or {},
+            match=match,
             priority=int(d.get("priority", 0)),
             description=d.get("description", ""),
             approver=d.get("approver"),

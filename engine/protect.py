@@ -36,6 +36,7 @@ import yaml
 
 from .classifier import classify
 from .model import Action, ActionCategory, Decision, Policy
+from .patterns import safe_search, validate_pattern
 
 # ActionCategory -> protection op class. UNKNOWN maps to "delete" (the most
 # restrictive class) on purpose: an unrecognised operation against a protected
@@ -195,6 +196,15 @@ class ProtectionSet:
                 if decision not in ("allow", "escalate", "deny"):
                     raise ValueError(
                         f"levels.{sev}.{op}: {decision!r} is not allow/escalate/deny")
+        # Match patterns run against agent-supplied argument strings; an unsafe
+        # one is a ReDoS handle, so it is refused at load, not at decision time.
+        for i, res in enumerate(data.get("resources") or []):
+            for key in ("regex", "name"):
+                pattern = (res.get("match") or {}).get(key)
+                if pattern is not None:
+                    err = validate_pattern(str(pattern))
+                    if err:
+                        raise ValueError(f"resources[{i}].match.{key}: {err}")
         return cls(
             levels=levels,
             resources=list(data.get("resources") or []),
@@ -216,13 +226,11 @@ class ProtectionSet:
             target = _norm(m["equals"])
             return any(c == target for c in cands)
         if "regex" in m:
-            rx = re.compile(str(m["regex"]), re.IGNORECASE)
-            return any(rx.search(c) for c in cands)
+            return any(safe_search(str(m["regex"]), c, re.IGNORECASE) for c in cands)
         if "path" in m:
             return any(_glob_match(c, str(m["path"])) for c in cands)
         if "name" in m:
-            rx = re.compile(str(m["name"]), re.IGNORECASE)
-            return any(rx.search(c) for c in cands)
+            return any(safe_search(str(m["name"]), c, re.IGNORECASE) for c in cands)
         return "arg" in m and bool(cands)
 
     def match(self, tool: str, operation: str, args: dict[str, Any]) -> Optional[dict]:
