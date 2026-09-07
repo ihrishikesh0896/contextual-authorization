@@ -134,6 +134,82 @@ def test_daemon_hot_reloads_policy_on_change():
     assert runtime.policy_version == 2
 
 
+# =============================================================================
+# Peer authentication — the socket is a decision oracle for its owner only
+# =============================================================================
+
+def test_peer_uid_reports_our_uid():
+    import hook.daemon as daemon_mod
+    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        uid = daemon_mod.peer_uid(a)
+        assert uid is None or uid == os.getuid(), uid
+    finally:
+        a.close(); b.close()
+
+
+def test_client_refuses_a_non_socket_at_the_socket_path():
+    # Squatting, variant 1: a plain file (or symlink) planted where the socket
+    # lives. lstat sees it is not a socket and the client never connects.
+    path = os.path.join(_tmpdir(), "authz.sock")
+    with open(path, "w") as f:
+        f.write("not a socket")
+    try:
+        ask_daemon(_event("Bash", {"command": "rm -rf /"}), path, dry_run=False)
+        raise AssertionError("must refuse a non-socket")
+    except DaemonUnavailable as e:
+        assert "not a socket" in str(e)
+
+
+def test_client_refuses_a_foreign_owned_socket():
+    # Squatting, variant 2: a socket owned by another uid. We can't chown in a
+    # test, so shift the client's idea of its own euid instead — the check
+    # compares socket owner to euid, and a mismatch must refuse pre-connect.
+    d = _tmpdir()
+    sock = os.path.join(d, "authz.sock")
+    runtime = PDPRuntime(POLICY, os.path.join(d, "s.jsonl"),
+                         os.path.join(d, "r.yaml"), os.path.join(d, "a.jsonl"))
+    server = _Server(sock, runtime)
+    _serve(server)
+    real_geteuid = os.geteuid
+    os.geteuid = lambda: real_geteuid() + 1
+    try:
+        ask_daemon(_event("Bash", {"command": "rm -rf /"}), sock, dry_run=False)
+        raise AssertionError("must refuse a foreign-owned socket")
+    except DaemonUnavailable as e:
+        assert "refusing" in str(e)
+    finally:
+        os.geteuid = real_geteuid
+        server.shutdown()
+        server.server_close()
+
+
+def test_daemon_drops_a_foreign_peer_and_client_does_not_read_allow():
+    # Server side of the same defence: a foreign-uid peer gets silence, and
+    # silence must surface as DaemonUnavailable (fall back in-process) — an
+    # empty reply used to return None, which the hook emits as silent approval.
+    import hook.daemon as daemon_mod
+    d = _tmpdir()
+    sock = os.path.join(d, "authz.sock")
+    runtime = PDPRuntime(POLICY, os.path.join(d, "s.jsonl"),
+                         os.path.join(d, "r.yaml"), os.path.join(d, "a.jsonl"))
+    server = _Server(sock, runtime)
+    _serve(server)
+    real_peer_uid = daemon_mod.peer_uid
+    daemon_mod.peer_uid = lambda conn: os.geteuid() + 1  # every peer looks foreign
+    try:
+        ask_daemon(_event("Bash", {"command": "rm -rf /"}), sock, dry_run=False)
+        raise AssertionError("silence from the daemon must not decide anything")
+    except DaemonUnavailable as e:
+        # Depending on timing the refusal surfaces as an empty reply or a
+        # hangup mid-send; both must resolve to "unavailable", never "allow".
+        assert "empty response" in str(e) or "mid-request" in str(e), e
+    finally:
+        daemon_mod.peer_uid = real_peer_uid
+        server.shutdown()
+        server.server_close()
+
+
 if __name__ == "__main__":
     import types
 

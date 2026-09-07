@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import signal
+import socket as socket_mod
 import socketserver
 import sys
 import threading
@@ -50,8 +51,36 @@ from hook.claude_code import (  # noqa: E402
 from hook.pdp import PDPRuntime  # noqa: E402
 
 
+def peer_uid(conn) -> int | None:
+    """The uid of the process on the other end of a Unix socket, or None when
+    the platform can't say. Linux: SO_PEERCRED (struct ucred). macOS/BSD:
+    LOCAL_PEERCRED on SOL_LOCAL (struct xucred)."""
+    import struct
+
+    try:
+        if hasattr(socket_mod, "SO_PEERCRED"):  # Linux
+            data = conn.getsockopt(socket_mod.SOL_SOCKET, socket_mod.SO_PEERCRED,
+                                   struct.calcsize("3i"))
+            _pid, uid, _gid = struct.unpack("3i", data)
+            return uid
+        if sys.platform == "darwin":
+            data = conn.getsockopt(0, 0x0001, 76)  # SOL_LOCAL, LOCAL_PEERCRED
+            _version, uid = struct.unpack_from("II", data)
+            return uid
+    except (OSError, struct.error):
+        pass
+    return None
+
+
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
+        # The daemon is a decision oracle for its owner only. File permissions
+        # already gate connect(); peer credentials are the second, kernel-attested
+        # check — a foreign-uid peer is dropped without an answer (the client
+        # treats silence as unavailable and decides in-process, never as allow).
+        uid = peer_uid(self.connection)
+        if uid is not None and uid != os.geteuid():
+            return
         line = self.rfile.readline()
         if not line:
             return
@@ -86,7 +115,14 @@ class _Server(socketserver.ThreadingUnixStreamServer):
         # A stale socket from a previous run would make bind() fail.
         if os.path.exists(socket_path):
             os.unlink(socket_path)
-        os.makedirs(os.path.dirname(socket_path) or ".", exist_ok=True)
+        sock_dir = os.path.dirname(socket_path) or "."
+        os.makedirs(sock_dir, exist_ok=True)
+        # Owner-only directory: the control plane (socket, sessions, audit)
+        # should not even be traversable by other uids.
+        try:
+            os.chmod(sock_dir, 0o700)
+        except OSError:
+            pass
         super().__init__(socket_path, _Handler)
         # Owner-only: the socket is a decision oracle; don't expose it.
         os.chmod(socket_path, 0o600)

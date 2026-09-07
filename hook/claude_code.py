@@ -92,12 +92,36 @@ class DaemonUnavailable(Exception):
     """The daemon socket could not be reached — caller should fall back."""
 
 
+def _verify_socket_owner(socket_path: str) -> None:
+    """Refuse to talk to a socket we don't own.
+
+    The socket is a decision oracle: anything that binds this path first gets
+    to answer "allow" forever. A different-uid squatter is detectable — the
+    path must be a socket owned by our euid, never a symlink. (A same-uid
+    impostor is indistinguishable by construction; see the trust model.)
+    """
+    import stat
+
+    try:
+        st = os.lstat(socket_path)
+    except OSError as e:
+        raise DaemonUnavailable(str(e))
+    if not stat.S_ISSOCK(st.st_mode):
+        raise DaemonUnavailable(f"{socket_path} is not a socket — refusing")
+    if st.st_uid != os.geteuid():
+        raise DaemonUnavailable(
+            f"{socket_path} owned by uid {st.st_uid}, not us ({os.geteuid()}) "
+            "— refusing to trust a foreign daemon")
+
+
 def ask_daemon(event: dict, socket_path: str, dry_run: bool, timeout: float = 2.0):
     """Ask a running daemon to decide. Returns the hook output (dict or None).
 
-    Raises DaemonUnavailable if the daemon can't be reached, so main() can fall
-    back in-process. Stdlib only — no engine import on this path.
+    Raises DaemonUnavailable if the daemon can't be reached — or can't be
+    *trusted* (foreign socket owner, empty reply) — so main() can fall back
+    in-process. Stdlib only — no engine import on this path.
     """
+    _verify_socket_owner(socket_path)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:
@@ -117,10 +141,18 @@ def ask_daemon(event: dict, socket_path: str, dry_run: bool, timeout: float = 2.
             buf += chunk
     except socket.timeout as e:
         raise DaemonUnavailable(f"timeout: {e}")
+    except OSError as e:
+        # e.g. the daemon dropped the connection mid-request (a refused peer
+        # gets a hangup) — fall back in-process, never crash out of the hook.
+        raise DaemonUnavailable(f"connection failed mid-request: {e}")
     finally:
         s.close()
 
-    resp = json.loads(buf.decode() or "{}")
+    if not buf.strip():
+        # A refused or dead connection must NOT read as "silent allow" — an
+        # empty reply used to return None, which the hook emits as approval.
+        raise DaemonUnavailable("empty response from daemon")
+    resp = json.loads(buf.decode())
     if "error" in resp:
         # The daemon reached a real error deciding this call; treat as
         # unavailable so we retry in-process rather than failing the user.
