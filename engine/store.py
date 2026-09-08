@@ -26,7 +26,7 @@ import threading
 import time
 from typing import Any, Optional
 
-from .session import parse_ts
+from .session import analyse, parse_ts
 
 # How long high-value context follows a principal across session resets.
 # Long enough that "open a new session" is not a way to shed a kill chain,
@@ -36,6 +36,68 @@ CARRYOVER_TTL_S = 1800.0
 # Only these classifications are worth carrying across sessions; carrying
 # ordinary internal reads would make every new session escalate (noise).
 _CARRY_RANK = {"confidential": 0, "restricted": 1}
+
+# A session untouched this long is almost certainly abandoned; evicting it
+# from memory is fail-safe, not fail-open — a resumed stale session simply
+# re-verifies (context.unverified_session) rather than silently keeping ancient
+# state around forever in a long-lived daemon process.
+SESSION_TTL_S = 86400.0  # 24h
+
+# Beyond this many entries a single session's history is compacted (see
+# _compact_session) rather than kept raw, so one marathon session cannot make
+# every subsequent decision in it pay an ever-growing O(n) history cost.
+MAX_SESSION_ENTRIES = 500
+_COMPACT_KEEP_RECENT = 200
+
+# How many stale-session evictions accumulate before the on-disk log is
+# rewritten to match memory. Throttled so the (fresh-store-per-call) in-process
+# fallback path essentially never pays a rewrite — only a long-lived daemon,
+# which is also the only place unbounded on-disk growth actually happens.
+_COMPACT_EVICTIONS_THRESHOLD = 20
+
+
+def _compact_session(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bound one session's history without losing kill-chain signal.
+
+    Beyond MAX_SESSION_ENTRIES the oldest entries are folded into one
+    synthetic entry per DISTINCT category seen in them, in first-seen order,
+    rather than kept raw. Kill-chain pattern matching
+    (session.category_sequence, e.g. [credential, privilege]) only needs each
+    category to appear in order — not every occurrence — so this preserves
+    every pattern the raw history would have matched. The running high-water
+    marks (read_max_classification, write_max_exposure, touched_production)
+    are folded onto those synthetic entries too, so exfil/data-flow facts
+    don't regress. Velocity facts (destructive_last_60s) are unaffected: by
+    construction the dropped entries are never within 60s of "now".
+    """
+    if len(entries) <= MAX_SESSION_ENTRIES:
+        return entries
+    to_drop, to_keep = entries[:-_COMPACT_KEEP_RECENT], entries[-_COMPACT_KEEP_RECENT:]
+    facts = analyse(to_drop)
+    seen: list[str] = []
+    for e in to_drop:
+        cat = (e.get("action") or {}).get("category")
+        if cat and cat not in seen:
+            seen.append(cat)
+    summary = []
+    for i, cat in enumerate(seen):
+        is_read_like = cat in ("read", "credential")
+        is_write_like = cat in ("write", "network-egress", "destructive")
+        summary.append({
+            "action": {"tool": "compacted", "operation": "prior-session-summary",
+                      "category": cat},
+            "resource": {"type": None, "id": None,
+                        "environment": "production" if facts.touched_production else None,
+                        "classification": facts.read_max_classification if is_read_like else None,
+                        "exposure": facts.write_max_exposure if is_write_like else None},
+            "data": {"classification": facts.read_max_classification if is_read_like else None,
+                     "produces": None, "consumes": None},
+            # The true session start rides on the first synthetic entry so
+            # session.duration_seconds stays roughly accurate; the rest carry
+            # no timestamp (they never represent one real moment).
+            "timestamp": to_drop[0].get("timestamp") if i == 0 else None,
+        })
+    return summary + to_keep
 
 
 class SessionStore:
@@ -54,11 +116,15 @@ class SessionStore:
     """
 
     def __init__(self, path: Optional[str] = None,
-                 carryover_ttl: float = CARRYOVER_TTL_S):
+                 carryover_ttl: float = CARRYOVER_TTL_S,
+                 session_ttl: float = SESSION_TTL_S):
         self.path = os.path.expanduser(path) if path else None
         self.carryover_ttl = carryover_ttl
+        self.session_ttl = session_ttl
         self._lock = threading.Lock()
         self._sessions: dict[str, list[dict[str, Any]]] = {}
+        self._touched: dict[str, float] = {}
+        self._evictions_since_compact = 0
         self._principals: dict[str, dict[str, Any]] = {}
         self._ppath = self.path + ".principals.json" if self.path else None
         if self.path and os.path.exists(self.path):
@@ -71,6 +137,7 @@ class SessionStore:
                 self._principals = {}
 
     def _load(self) -> None:
+        now = time.time()
         with open(self.path) as f:
             for line in f:
                 line = line.strip()
@@ -81,8 +148,24 @@ class SessionStore:
                 except json.JSONDecodeError:
                     continue  # tolerate a torn final write
                 sid = rec.get("session_id")
-                if sid:
-                    self._sessions.setdefault(sid, []).append(rec["entry"])
+                if not sid:
+                    continue
+                entry = rec["entry"]
+                self._sessions.setdefault(sid, []).append(entry)
+                ts = parse_ts(entry.get("timestamp"))
+                if ts is not None:
+                    self._touched[sid] = max(self._touched.get(sid, ts), ts)
+        # A session with no usable timestamps at all is kept (can't judge
+        # staleness); everything else ages out exactly as it would have if
+        # append()'s opportunistic eviction had been running the whole time —
+        # a daemon restart must not resurrect what a live daemon would have
+        # long since forgotten.
+        stale = [sid for sid, ts in self._touched.items() if now - ts > self.session_ttl]
+        for sid in stale:
+            self._sessions.pop(sid, None)
+            self._touched.pop(sid, None)
+        for sid in list(self._sessions):
+            self._sessions[sid] = _compact_session(self._sessions[sid])
 
     def history(self, session_id: str) -> list[dict[str, Any]]:
         """Return a copy of the recorded history for a session."""
@@ -209,14 +292,18 @@ class SessionStore:
         # classification, fall back to the resource's.
         cls = entry["data"]["classification"] or entry["resource"]["classification"]
         principal = getattr(decision, "principal", None) or request.principal
+        now = parse_ts(request.timestamp) or time.time()
         with self._lock:
             self._sessions.setdefault(session_id, []).append(entry)
+            self._sessions[session_id] = _compact_session(self._sessions[session_id])
+            self._touched[session_id] = now
             if self.path:
                 os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
                 with open(self.path, "a") as f:
                     f.write(json.dumps({"session_id": session_id, "entry": entry}) + "\n")
             if cat in ("read", "credential"):
-                self._update_principal_ledger(principal, cat, cls, parse_ts(request.timestamp))
+                self._update_principal_ledger(principal, cat, cls, now)
+            self._evict_stale_sessions(now)
 
     def known(self, session_id: str) -> bool:
         with self._lock:
@@ -232,3 +319,60 @@ class SessionStore:
         """
         with self._lock:
             self._sessions.setdefault(session_id, [])
+            self._touched.setdefault(session_id, time.time())
+
+    # --- GC: bound memory (and, throttled, disk) over a long daemon lifetime --
+
+    def _evict_stale_sessions(self, now: float) -> None:
+        """Drop sessions untouched for session_ttl. Called with the lock held.
+
+        This is what actually bounds a long-lived daemon's memory: the
+        per-session entry cap (_compact_session) bounds any ONE session, but
+        without this a daemon that lives for weeks accumulates one dict entry
+        per distinct session_id it has ever seen, forever. Eviction is
+        fail-safe: a resumed stale session just re-verifies
+        (context.unverified_session) rather than silently keeping ancient
+        state around.
+        """
+        stale = [sid for sid, ts in self._touched.items() if now - ts > self.session_ttl]
+        for sid in stale:
+            self._sessions.pop(sid, None)
+            self._touched.pop(sid, None)
+        if stale:
+            self._evictions_since_compact += len(stale)
+            if (self.path and
+                    self._evictions_since_compact >= _COMPACT_EVICTIONS_THRESHOLD):
+                self._compact_locked()
+
+    def _compact_locked(self) -> None:
+        """Rewrite the on-disk log to match current in-memory state. Lock held.
+
+        The JSONL file is append-only in the hot path by design (durability
+        without read-modify-write on every decision), so eviction alone never
+        shrinks it. Throttled to fire only after enough stale sessions have
+        accumulated, so the (fresh-store-per-call) in-process fallback path —
+        which rarely evicts more than one session per call — essentially never
+        pays for a rewrite; only a long-lived daemon does, which is also the
+        only place the file actually grows without bound.
+        """
+        tmp = self.path + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                for sid, entries in self._sessions.items():
+                    for entry in entries:
+                        f.write(json.dumps({"session_id": sid, "entry": entry}) + "\n")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass  # best-effort — the uncompacted file is still correct, just larger
+        self._evictions_since_compact = 0
+
+    def compact(self) -> None:
+        """Rewrite the on-disk log to match current in-memory state now.
+
+        Exposed for callers that want to reclaim disk on their own schedule
+        (e.g. a cron alongside ``hook.verify``) rather than waiting for the
+        eviction threshold.
+        """
+        with self._lock:
+            if self.path:
+                self._compact_locked()

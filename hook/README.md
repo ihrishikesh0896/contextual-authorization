@@ -169,6 +169,19 @@ through: the resolver, not the policy, decided the outcome. Carryover is keyed
 by `(human, agent)` — set once by the enforcement point, never by a tool call
 — so it fades on its own and never crosses to a different OS user.
 
+### Bounded, not append-forever
+
+A daemon that runs for weeks doesn't keep every session it has ever seen: a
+session untouched for 24h is evicted from memory (a resumed stale session just
+re-verifies, which is fail-safe, not fail-open), and a single very long
+session's history is compacted rather than kept raw past a few hundred
+entries — folded into one synthetic step per action category it saw, in
+order, which is enough for `session.category_sequence` kill-chain patterns
+like `[credential, privilege]` to still fire no matter how long ago the
+credential read was. The on-disk log gets rewritten to match once enough
+staleness has accumulated, so `sessions.jsonl` doesn't grow forever either;
+`store.compact()` does it on demand if you want it on your own schedule.
+
 ## Files and env vars
 
 | | default | override |
