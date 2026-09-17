@@ -206,6 +206,37 @@ def test_audit_health_counts_fail_open_errors():
     assert "yaml" in latest
 
 
+def test_verify_reports_a_broken_audit_chain_as_a_failure():
+    # main()'s check 7: a tampered audit.jsonl must make the whole health
+    # check exit unhealthy, not just log a note nobody sees.
+    from engine.auditlog import append_signed
+    from hook.verify import main as verify_main
+
+    d = _tmp()
+    audit_path = os.path.join(d, "audit.jsonl")
+    for i in range(3):
+        append_signed(audit_path, {"i": i, "decision": {"outcome": "allow"}})
+    lines = open(audit_path).read().splitlines()
+    rec = json.loads(lines[1])
+    rec["decision"]["outcome"] = "deny"
+    lines[1] = json.dumps(rec)
+    with open(audit_path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+    env = {**os.environ, "AGENT_AUTHZ_AUDIT": audit_path,
+           "AGENT_AUTHZ_POLICY": POLICY,
+           "AGENT_AUTHZ_RESOURCES": os.path.join(d, "r.yaml")}
+    old_environ = dict(os.environ)
+    os.environ.update(env)
+    try:
+        code = verify_main(["--settings", os.path.join(d, "absent-settings.json"),
+                            "--manifest", os.path.join(d, "absent-manifest.json")])
+    finally:
+        os.environ.clear()
+        os.environ.update(old_environ)
+    assert code == 1
+
+
 if __name__ == "__main__":
     import types
 

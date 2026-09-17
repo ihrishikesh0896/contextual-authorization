@@ -22,7 +22,6 @@ module, so the fast path (daemon up) never pays for importing them.
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import time
@@ -38,6 +37,7 @@ from engine import (
     load_policy,
     load_request,
 )
+from engine.auditlog import append_signed  # noqa: E402
 from engine.integrity import config_fingerprint  # noqa: E402
 from hook.claude_code import to_hook_output  # light: no engine import
 from hook.resolver import ResourceMap, resolve
@@ -46,15 +46,15 @@ ENFORCEMENT_POINT = "claude-code-hook"
 
 
 def audit(record: dict, path: Optional[str]) -> None:
-    """Append one Policy Decision Record to the audit log. Best-effort."""
+    """Append one Policy Decision Record to the audit log. Best-effort.
+
+    Hash-chained (engine.auditlog) so a same-uid edit or deletion of a past
+    record is detectable, not just theoretically forbidden by file
+    permissions the agent inherits anyway.
+    """
     if not path:
         return
-    try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "a") as f:
-            f.write(json.dumps(record) + "\n")
-    except OSError:
-        pass  # a laptop gate must not die because its log is unwritable
+    append_signed(path, record)
 
 
 def authorize(

@@ -17,6 +17,7 @@ travel it, rather than asking each piece if it feels healthy:
   4. does the policy load, and does the resolver have its resource map?
   5. has the hook been failing open recently (errors in the audit log)?
   6. has the control plane been modified since the manifest was recorded?
+  7. has anyone edited or deleted a past decision in the audit trail?
 
 Exit code is nonzero when unhealthy, so it works as a cron/CI canary.
 """
@@ -32,6 +33,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from engine.auditlog import verify_chain  # noqa: E402
 from engine.integrity import Manifest  # noqa: E402
 from hook.claude_code import (  # noqa: E402
     DEFAULT_AUDIT,
@@ -140,6 +142,10 @@ def main(argv=None) -> int:
     ap.add_argument("--manifest", default=DEFAULT_MANIFEST)
     ap.add_argument("--record", action="store_true",
                     help="record the current control plane as the trusted baseline")
+    ap.add_argument("--full-audit", action="store_true",
+                    help="verify the audit hash chain from genesis, not just the tail "
+                         "(slower on a large log; the default windowed check still "
+                         "catches any tampering in the recent activity it scans)")
     args = ap.parse_args(argv)
 
     policy_path = _env_path("AGENT_AUTHZ_POLICY", DEFAULT_POLICY)
@@ -218,6 +224,19 @@ def main(argv=None) -> int:
                 r.fail(f"control plane {d['status']}", d["path"])
         else:
             r.ok("control plane unchanged", f"{len(manifest.files)} files verified")
+
+    # 7: has the audit trail itself been tampered with?
+    window = None if args.full_audit else 200
+    chain = verify_chain(audit_path, window=window)
+    if chain["records"] == 0:
+        pass  # covered by check 5's "no decisions recorded yet"
+    elif chain["broken_at"] is not None:
+        r.fail(f"audit chain broken at record {chain['broken_at']}",
+               f"{chain['reason']} — someone edited or deleted a past decision")
+    else:
+        scope = "full" if args.full_audit else f"last {chain['records']}"
+        r.ok(f"audit chain intact ({scope} record(s))",
+             "" if args.full_audit else "run with --full-audit for a genesis-anchored check")
 
     print()
     if r.failures:

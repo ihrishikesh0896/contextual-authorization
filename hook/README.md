@@ -65,8 +65,9 @@ that lacked PyYAML crashed on every call, failed open by design, and nothing sai
 so — enforcement was zero for days while the install looked perfect.
 
 ```bash
-python -m hook.verify            # exit 0 = healthy, 1 = unhealthy (use it in cron)
-python -m hook.verify --record   # record the current control plane as trusted
+python -m hook.verify              # exit 0 = healthy, 1 = unhealthy (use it in cron)
+python -m hook.verify --record     # record the current control plane as trusted
+python -m hook.verify --full-audit # also verify the audit chain from genesis
 ```
 
 It checks the chain the way an attacker's action travels it, rather than asking
@@ -78,6 +79,9 @@ each piece if it feels fine:
 4. does the policy load; is the resource map present?
 5. has it been **failing open** recently (errors in the audit log)?
 6. has the control plane changed since the manifest was recorded?
+7. has a past decision in the audit trail been edited, deleted, or reordered?
+   (windowed to the last 200 records by default; `--full-audit` checks the
+   whole file from the first record)
 
 ## Self-protection
 
@@ -92,11 +96,20 @@ defences:
 - **Detection** — `--record` stores SHA-256 hashes of the control-plane files;
   `verify` reports drift, and every decision record carries a short
   `versions.config` fingerprint so a policy change between two decisions is
-  visible in the audit trail.
+  visible in the audit trail. The audit trail itself is hash-chained — each
+  record commits to a SHA-256 of the one before it — so editing, deleting, or
+  reordering a past decision breaks the chain the next record already
+  committed to, and `verify` reports exactly where.
 
 **Honest limitation:** same-user integrity is tamper-*evident*, not
-tamper-*proof* — a determined process running as you could rewrite the manifest
-too. Real isolation needs a separate uid, a root-owned manifest, or a remote PDP.
+tamper-*proof* — a determined process running as you could rewrite the manifest,
+or replace the whole audit log with a freshly-chained fake, and either would
+verify clean in isolation. What the chain defeats is a *partial* edit (fix one
+line, forget the trailing chain) or a rewind to a prior state (truncating the
+tail is caught only by comparing against a hash recorded elsewhere — shipping
+the log off-box, or a scheduled `verify` run that remembers the last-seen
+hash). Real isolation needs a separate uid, a root-owned manifest, or a
+remote PDP.
 
 ## What it does
 

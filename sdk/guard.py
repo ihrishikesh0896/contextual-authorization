@@ -30,6 +30,7 @@ from engine import (  # noqa: E402
     load_policy,
     load_request,
 )
+from engine.auditlog import append_signed  # noqa: E402
 from engine.protect import ProtectionSet  # noqa: E402
 
 
@@ -121,15 +122,11 @@ class Authorizer:
     def _audit(self, decision: AuthzDecision, session_id: str) -> None:
         if not self.audit_path:
             return
-        import json
         pdr = build_pdr(decision, mode="enforce", enforcement_point="sdk",
                         session_id=session_id, policy_version=self.policy.version)
-        try:
-            os.makedirs(os.path.dirname(self.audit_path) or ".", exist_ok=True)
-            with open(self.audit_path, "a") as f:
-                f.write(json.dumps(pdr) + "\n")
-        except OSError:
-            pass
+        # Hash-chained so a same-uid edit or deletion of a past record is
+        # detectable — see engine.auditlog.
+        append_signed(self.audit_path, pdr)
 
     # --- decorator -----------------------------------------------------------
     def guard(self, *, tool: Optional[str] = None, operation: Optional[str] = None,
