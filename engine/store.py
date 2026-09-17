@@ -127,14 +127,25 @@ class SessionStore:
         self._evictions_since_compact = 0
         self._principals: dict[str, dict[str, Any]] = {}
         self._ppath = self.path + ".principals.json" if self.path else None
+        # Byte offset into `path` this store has already read — what lets
+        # sync() tell "another process appended since we last looked" from
+        # "nothing changed" with one cheap stat, instead of re-reading the
+        # whole file every time.
+        self._file_offset = 0
+        self._ppath_mtime: Optional[float] = None
         if self.path and os.path.exists(self.path):
             self._load()
+            self._file_offset = os.path.getsize(self.path)
         if self._ppath and os.path.exists(self._ppath):
-            try:
-                with open(self._ppath) as f:
-                    self._principals = json.load(f) or {}
-            except (OSError, json.JSONDecodeError):
-                self._principals = {}
+            self._load_principals()
+
+    def _load_principals(self) -> None:
+        try:
+            with open(self._ppath) as f:
+                self._principals = json.load(f) or {}
+            self._ppath_mtime = os.path.getmtime(self._ppath)
+        except (OSError, json.JSONDecodeError):
+            self._principals = {}
 
     def _load(self) -> None:
         now = time.time()
@@ -168,9 +179,82 @@ class SessionStore:
             self._sessions[sid] = _compact_session(self._sessions[sid])
 
     def history(self, session_id: str) -> list[dict[str, Any]]:
-        """Return a copy of the recorded history for a session."""
+        """Return a copy of the recorded history for a session.
+
+        Syncs with disk first — see ``_sync_locked``. This is the read path
+        ``sanitize()`` calls right before building facts, so syncing here
+        (rather than requiring every caller to remember to) is what actually
+        closes the multi-process divergence: whichever surface decides next
+        sees what any other surface already recorded, not a stale snapshot
+        from whenever this store was constructed.
+        """
         with self._lock:
+            self._sync_locked()
             return [dict(e) for e in self._sessions.get(session_id, [])]
+
+    def sync(self) -> None:
+        """Public entry point to catch up with disk without deciding anything."""
+        with self._lock:
+            self._sync_locked()
+
+    def _sync_locked(self) -> None:
+        """Fold in session records another process appended since we last
+        looked, and reload the principal ledger if another process rewrote
+        it. Lock must be held.
+
+        Cheap when nothing changed — one ``stat`` for the log, one for the
+        ledger. Only when the log has grown beyond what THIS store itself
+        wrote does it read (and parse) the delta; only when the ledger's
+        mtime moved does it reload. Without this, a long-lived SessionStore
+        (the daemon, an SDK Authorizer, a gateway) can silently diverge from
+        disk truth whenever another process — the in-process fallback while
+        the daemon was briefly down, a second gateway process — appended
+        entries this store never saw: an action recorded by one enforcement
+        point, invisible to another deciding the very next call.
+        """
+        if self.path:
+            try:
+                size = os.path.getsize(self.path)
+            except OSError:
+                size = self._file_offset
+            if size > self._file_offset:
+                try:
+                    with open(self.path) as f:
+                        f.seek(self._file_offset)
+                        new_data = f.read()
+                except OSError:
+                    new_data = ""
+                for line in new_data.splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue  # tolerate a torn concurrent write
+                    sid = rec.get("session_id")
+                    if not sid:
+                        continue
+                    self._sessions.setdefault(sid, []).append(rec["entry"])
+                    self._sessions[sid] = _compact_session(self._sessions[sid])
+                    ts = parse_ts(rec["entry"].get("timestamp"))
+                    if ts is not None:
+                        self._touched[sid] = max(self._touched.get(sid, ts), ts)
+                self._file_offset = size
+            elif size < self._file_offset:
+                # The file is smaller than what we've read — someone else
+                # compacted it. Our in-memory state is still valid (compaction
+                # never removes anything a live TTL/entry cap wouldn't also
+                # have dropped from THIS store eventually); just stop tracking
+                # bytes that no longer exist.
+                self._file_offset = size
+        if self._ppath:
+            try:
+                mtime = os.path.getmtime(self._ppath)
+            except OSError:
+                mtime = None
+            if mtime is not None and mtime != self._ppath_mtime:
+                self._load_principals()
 
     @staticmethod
     def _principal_key(principal) -> Optional[str]:
@@ -198,12 +282,17 @@ class SessionStore:
         for free — the record lives per-session, and the caller picks the
         session id. Returned entries are shaped exactly like real history
         entries, so ``session.analyse`` folds them in with no special case.
+
+        Syncs with disk first, independent of whether ``history()`` was
+        called first — a caller must not have to know the right call order to
+        get a correct answer.
         """
         key = self._principal_key(principal)
         if key is None:
             return []
         now = now_ts if now_ts is not None else time.time()
         with self._lock:
+            self._sync_locked()
             ledger = self._principals.get(key)
             if not ledger or now - ledger["ts"] > self.carryover_ttl:
                 return []
@@ -251,6 +340,9 @@ class SessionStore:
                 os.makedirs(os.path.dirname(self._ppath) or ".", exist_ok=True)
                 with open(self._ppath, "w") as f:
                     json.dump(self._principals, f)
+                # We just wrote it ourselves — record our own mtime so
+                # _sync_locked() doesn't immediately re-read what we wrote.
+                self._ppath_mtime = os.path.getmtime(self._ppath)
             except OSError:
                 pass  # best-effort, same posture as the JSONL append below
 
@@ -294,6 +386,9 @@ class SessionStore:
         principal = getattr(decision, "principal", None) or request.principal
         now = parse_ts(request.timestamp) or time.time()
         with self._lock:
+            # Catch up on anything another process wrote first, so we append
+            # to (and evict/compact against) a current view, not a stale one.
+            self._sync_locked()
             self._sessions.setdefault(session_id, []).append(entry)
             self._sessions[session_id] = _compact_session(self._sessions[session_id])
             self._touched[session_id] = now
@@ -301,6 +396,14 @@ class SessionStore:
                 os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
                 with open(self.path, "a") as f:
                     f.write(json.dumps({"session_id": session_id, "entry": entry}) + "\n")
+                # Re-stat rather than add byte counts: this is the true
+                # absolute end of file, which is what a later seek() needs —
+                # arithmetic on a possibly-stale offset would seek to the
+                # wrong position if another process wrote in between.
+                try:
+                    self._file_offset = os.path.getsize(self.path)
+                except OSError:
+                    pass
             if cat in ("read", "credential"):
                 self._update_principal_ledger(principal, cat, cls, now)
             self._evict_stale_sessions(now)
@@ -362,6 +465,7 @@ class SessionStore:
                     for entry in entries:
                         f.write(json.dumps({"session_id": sid, "entry": entry}) + "\n")
             os.replace(tmp, self.path)
+            self._file_offset = os.path.getsize(self.path)
         except OSError:
             pass  # best-effort — the uncompacted file is still correct, just larger
         self._evictions_since_compact = 0
