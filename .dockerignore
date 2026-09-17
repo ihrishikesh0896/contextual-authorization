@@ -8,7 +8,7 @@ __pycache__
 .ruff_cache
 .DS_Store
 .claude
-# demo run artifacts (regenerated inside the container)
+# demo run artifacts (regenerated inside the container) — resources.yaml is
+# NOT one of these: it's static fixture data steps.py reads, never writes.
 demo/audit.jsonl
 demo/sessions.jsonl
-demo/resources.yaml
